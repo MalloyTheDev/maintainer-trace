@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "0.1.0",
+  "source": {
+    "trustRoot": "base_branch",
+    "path": ".maintainer-trace.json",
+    "revision": "1111111111111111111111111111111111111111"
+  },
+  "areas": [
+    {
+      "name": "renderer",
+      "pathPrefixes": ["renderer/"],
+      "owners": ["@rendering-maintainers"]
+    },
+    {
+      "name": "vulkan",
+      "pathPrefixes": ["renderer/vulkan/"],
+      "owners": ["@vulkan-maintainers"]
+    }
+  ],
+  "requiredChecks": [
+    { "name": "test", "platform": "linux" },
+    { "name": "test", "platform": "windows" },
+    { "name": "test", "platform": "macos" }
+  ],
+  "documentationPathPrefixes": ["docs/", "CHANGELOG.md"],
+  "duplicateThresholds": {
+    "possible": 0.72,
+    "likely": 0.85
+  },
+  "priority": {
+    "securityLabels": ["security", "security-review"],
+    "highOnFailedRequiredCheck": true,
+    "highOnApiWithoutDocs": true
+  }
+}

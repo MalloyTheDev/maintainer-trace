@@ -1,0 +1,42 @@
+name: Research lead
+description: Add evidence that should change the product or architecture
+title: "research: "
+labels: [research, needs-triage]
+body:
+  - type: input
+    id: source
+    attributes:
+      label: Primary source
+      description: Link to official documentation, code, a paper, or first-party maintainer account.
+    validations:
+      required: true
+  - type: dropdown
+    id: status
+    attributes:
+      label: Evidence status
+      options:
+        - Directly verified
+        - Reasonable inference
+        - Unverified lead
+    validations:
+      required: true
+  - type: textarea
+    id: finding
+    attributes:
+      label: Finding
+      description: State what the source supports without exceeding it.
+    validations:
+      required: true
+  - type: textarea
+    id: consequence
+    attributes:
+      label: Proposed consequence
+      description: What assumption, roadmap item, threat, or decision should change?
+    validations:
+      required: true
+  - type: textarea
+    id: limits
+    attributes:
+      label: Limits and contrary evidence
+    validations:
+      required: true

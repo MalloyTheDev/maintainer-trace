@@ -1,0 +1,21 @@
+{
+  "name": "maintainer-trace",
+  "version": "0.1.0-dev",
+  "description": "An auditable evidence layer for maintainer attention.",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "bin": {
+    "maintainer-trace": "./src/cli.ts"
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "demo": "node src/cli.ts evaluate examples/pr-4821.snapshot.json --policy examples/policy.json --pretty",
+    "demo:json": "node src/cli.ts evaluate examples/pr-4821.snapshot.json --policy examples/policy.json --evaluated-at 2026-09-02T00:00:00.000Z",
+    "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-functions=90 --test-coverage-branches=80"
+  }
+}

@@ -1,0 +1,51 @@
+name: Feature proposal
+description: Propose a scoped maintainer-attention capability
+title: "feat: "
+labels: [enhancement, needs-triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Maintainer problem
+      description: Describe the attention cost with concrete examples or measurements.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: Describe the user-visible behavior without prescribing implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence contract
+      description: What facts, revisions, coverage, methods, and limitations would make the conclusion auditable?
+    validations:
+      required: true
+  - type: dropdown
+    id: effects
+    attributes:
+      label: External mutations
+      description: Would the proposal comment, label, close, merge, approve, or otherwise change forge state?
+      options:
+        - No, read-only
+        - Optional projection only
+        - Yes, it requires a new effect
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Existing tools and alternatives
+      description: What provider-native or open-source capability already overlaps?
+    validations:
+      required: true
+  - type: textarea
+    id: measurement
+    attributes:
+      label: Success and failure measurements
+      description: Include precision, abstention, override, latency, or time-saved metrics as applicable.
+    validations:
+      required: true

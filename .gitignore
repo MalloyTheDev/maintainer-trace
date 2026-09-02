@@ -1,0 +1,12 @@
+node_modules/
+coverage/
+dist/
+*.log
+*.local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+out/
