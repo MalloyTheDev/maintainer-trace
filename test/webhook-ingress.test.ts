@@ -341,6 +341,52 @@ test("a journal failure returns 503 so the delivery is not silently acknowledged
   assert.equal(logs.at(-1)?.outcome, "unavailable");
 });
 
+test("a failure inside the journal transaction rolls back every write of that delivery", () => {
+  const directory = mkdtempSync(join(tmpdir(), "maintainer-trace-journal-"));
+  const location = join(directory, "deliveries.sqlite");
+  const counts = (db: DatabaseSync) =>
+    Object.fromEntries(
+      ["payloads", "deliveries", "subject_watermarks", "jobs"].map((table) => [
+        table,
+        (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n,
+      ]),
+    );
+  try {
+    const { ingress, journal, logs } = harness([CURRENT_SECRET], location);
+    // A second connection to the same file makes the job insert fail. The payload,
+    // delivery, and watermark writes run before it inside the same transaction.
+    const raw = new DatabaseSync(location);
+    raw.exec(`CREATE TRIGGER fail_job_insert BEFORE INSERT ON jobs
+      BEGIN SELECT RAISE(ABORT, 'forced job insert failure'); END;`);
+
+    const response = ingress.receive(delivery(opened));
+    assert.equal(response.status, 503);
+    assert.equal(response.outcome, "unavailable");
+    assert.equal(logs.at(-1)?.outcome, "unavailable");
+
+    // The journal's own connection would still see uncommitted writes if the
+    // transaction were left open, so check through it as well as through the file.
+    assert.equal(journal.get(KEY_A), undefined);
+    assert.equal(journal.payload(sha256(opened)), undefined);
+    assert.equal(journal.claimNextJob("2026-12-01T10:01:00.000Z"), undefined);
+    assert.deepEqual(counts(raw), { payloads: 0, deliveries: 0, subject_watermarks: 0, jobs: 0 });
+
+    // With the fault removed, the same delivery is accepted as new: no partial
+    // record turns it into a redelivery, and no open transaction blocks it.
+    raw.exec("DROP TRIGGER fail_job_insert");
+    const retry = ingress.receive(delivery(opened));
+    assert.equal(retry.status, 202);
+    assert.equal(retry.outcome, "accepted");
+    assert.equal(retry.ordering, "in_order");
+    assert.deepEqual(counts(raw), { payloads: 1, deliveries: 1, subject_watermarks: 1, jobs: 1 });
+
+    raw.close();
+    journal.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("ingress options are validated", () => {
   const journal = new SqliteDeliveryJournal(":memory:");
   assert.throws(() => new GitHubWebhookIngress({ secrets: [], journal }), /At least one webhook secret/);

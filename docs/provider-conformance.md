@@ -26,12 +26,26 @@ The transport is the only object that holds a credential. Analyzers receive the 
 - Reads the pull request, then its files, check runs, commit statuses, and referenced issues, then reads the pull request again.
 - Follows pagination only by page number on the request it built. The URL in a `Link` header is never requested, so a hostile header cannot point the reader at another host. A `Link` header that skips a page or cannot be parsed stops reading and marks the list partial.
 - Marks a list partial when a later page fails, when fewer items arrive than the provider reported, or when the pull request reports more files than GitHub will list (3000). A failure on the first page leaves the list unknown, never empty.
-- Keeps each check run's own `head_sha`. Records for the evaluated head are listed before records for other SHAs, so the engine cannot choose a stale record when a current one with the same name exists. A stale record still reaches the engine, which reports it as stale and never as a pass.
+- Keeps each check run's own `head_sha`. Records for the evaluated head are listed before records for other SHAs, so the engine cannot choose a stale record when a current one with the same name exists. A stale record still reaches the engine, which reports it as stale and never as a pass. When several current records share a name and platform, such as the same job in two workflows or a commit status named like a check run, the engine uses the worst of them and records the conflict as a limitation, so a passing record cannot hide a failing or unfinished one.
 - Treats only a completed `success` as a passing check run. `neutral`, `skipped`, `stale`, and conclusions GitHub adds later are unknown.
 - Splits a check name such as `test (linux)` into a name and a platform, to match maintainer policy.
 - Maps `copied` to `added` with a previous path, and `changed` or `unchanged` to `modified`. A file status it does not know is left out and named in the omissions instead of being guessed.
 - Collects up to 20 same-repository `#123` references from the description, ignoring code spans, fenced code, URLs, and the pull request itself. Cross-repository references and references that cannot be read are named in the omissions.
 - If the head or base moved between the first and last read, binds the snapshot to the new revision and marks files and checks unknown, because they describe the old one. If the second read fails, complete collections drop to partial.
+
+## Known limits
+
+- The `installation_suspended` reason comes from a 403 whose message contains "suspended". That is observed behavior, not documented by GitHub, so it is on the live verification checklist below.
+- Pagination reads only the page number because the files, check runs, and commit status endpoints are page-numbered. That handling must not be reused for cursor-paginated endpoints, whose next link carries a cursor.
+- GitHub limits the check runs listed for a ref to those in the 1000 most recent check suites. The reader cannot detect when that limit drops older runs.
+- Related changes are read through the issues endpoint, so their ids are issue ids, not pull request ids. The merged state comes from `pull_request.merged_at` in that response and is to be confirmed live.
+
+### Live verification checklist
+
+A live verification record for GitHub must confirm at least:
+
+- that a suspended installation answers 403 with "suspended" in the message;
+- that the issues endpoint returns `pull_request.merged_at` for a merged pull request, so related changes report merged state correctly.
 
 ## Requirements
 

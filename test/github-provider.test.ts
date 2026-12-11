@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { evaluate } from "../src/engine.ts";
-import type { MaintainerPolicy } from "../src/model.ts";
+import type { ChangeSnapshot, CheckRecord, MaintainerPolicy } from "../src/model.ts";
 import { CassetteTransport, type CassetteInteraction } from "../src/providers/cassette.ts";
 import { runCassette } from "../src/providers/conformance.ts";
 import {
@@ -92,6 +92,32 @@ test("a stale green check never counts as a pass in an evaluation", async () => 
   assert.equal(finding("windows checks")?.outcome, "unknown");
   assert.equal(finding("macos checks")?.outcome, "unknown");
   assert.ok(trace.limitations.some((item) => item.includes("Stale check evidence for test (windows)")));
+});
+
+test("a passing check cannot hide a failing or unfinished one with the same name on the same head", async () => {
+  const result = await collected("current-and-stale-checks");
+  const linux = result.snapshot.checks.find((check) => check.name === "test" && check.platform === "linux");
+  assert.ok(linux);
+  assert.equal(linux.state, "pass");
+  const evaluated = async (extra: CheckRecord[], passFirst: boolean) => {
+    const snapshot = structuredClone(result.snapshot) as ChangeSnapshot;
+    const others = snapshot.checks.filter((check) => !(check.name === "test" && check.platform === "linux"));
+    const passing = { ...linux };
+    snapshot.checks = passFirst ? [passing, ...extra, ...others] : [...extra, passing, ...others];
+    return evaluate(snapshot, await policy(), OBSERVED_AT);
+  };
+  for (const passFirst of [true, false]) {
+    const failed = await evaluated([{ ...linux, state: "fail" }], passFirst);
+    const finding = failed.findings.find((item) => item.title === "linux checks");
+    assert.equal(finding?.outcome, "fail");
+    assert.ok(failed.limitations.some((item) => item.includes("Conflicting check records for test (linux)")));
+    const pending = await evaluated([{ ...linux, state: "pending" }], passFirst);
+    assert.equal(pending.findings.find((item) => item.title === "linux checks")?.outcome, "unknown");
+  }
+  const stalePlusCurrent = await evaluated([{ ...linux, state: "fail", headSha: STALE }], true);
+  assert.equal(stalePlusCurrent.findings.find((item) => item.title === "linux checks")?.outcome, "pass");
+  const agreeing = await evaluated([{ ...linux }], true);
+  assert.ok(!agreeing.limitations.some((item) => item.includes("Conflicting check records")));
 });
 
 test("checks from before a force-push are stale against the new head", async () => {

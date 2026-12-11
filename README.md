@@ -2,7 +2,7 @@
 
 **An open, replayable evidence layer for maintainer attention.**
 
-> Status: pre-alpha research scaffold. The local evidence engine and CLI work. No GitHub App, hosted service, GitLab adapter, or Forgejo adapter has shipped yet.
+> Status: pre-alpha research scaffold. The local evidence engine and CLI work, a local GitHub webhook receiver verifies and journals deliveries, and a GitHub pull-request reader passes recorded-response conformance. No GitHub App, live GitHub API access, hosted service, GitLab adapter, or Forgejo adapter has shipped yet.
 
 MaintainerTrace turns repository facts into an auditable decision trace. It does not decide whether a contribution is "good," generate code, or replace a maintainer. It answers a narrower question:
 
@@ -48,7 +48,7 @@ Implemented now:
 - JSON Schema checks for committed fixtures, negative contract fixtures, and generated decision traces.
 - Tests for stale checks, partial coverage, untrusted policy, replay, and tampering.
 - A local GitHub webhook receiver that verifies `X-Hub-Signature-256` over the raw bytes before parsing, deduplicates deliveries, and journals each one with a queued job in SQLite.
-- A GitHub pull-request reader that reports coverage and omissions for files, checks, and linked work, keeps each check's own head SHA, rechecks the revision, and keeps the raw responses. It is proven against recorded responses through a [provider conformance harness](docs/provider-conformance.md).
+- A GitHub pull-request reader that reports coverage and omissions for files, checks, and linked work, keeps each check's own head SHA, rechecks the revision, and keeps the raw responses. It is fixture-conformant: it passes the [provider conformance harness](docs/provider-conformance.md) over recorded, synthetic responses and has not been verified against live GitHub.
 
 Not implemented yet:
 
@@ -139,20 +139,23 @@ flowchart TD
     F --> G["Read-only report"]
 ```
 
-Caption: Target MVP flow. The current scaffold begins at the immutable normalized snapshot and implements the analyzer-to-report path. Evidence basis: GitHub webhook guidance, GitLab webhook guidance, and the project architecture review captured in [architecture.md](docs/architecture.md).
+Caption: Target MVP flow. For GitHub, the current scaffold implements verify-and-journal (B), a reader that builds a revision-bound snapshot from recorded responses (C), and the analyzer-to-report path (D to G). No worker connects the journal to the reader yet, and the reader has no live transport. Evidence basis: GitHub webhook guidance, GitLab webhook guidance, and the project architecture review captured in [architecture.md](docs/architecture.md).
 
 ## Repository map
 
 ```text
 src/                    Evidence engine, domain types, CLI, renderers
+src/ingress/            GitHub webhook signature verification, receiver, SQLite delivery journal
 src/providers/          Provider reader interface, GitHub reader, conformance harness
 test/                   Node test-runner suites
+test/support/           Shared helpers for cassettes and signed webhook deliveries
 test/fixtures/github/   Recorded GitHub responses for provider conformance
+test/fixtures/webhooks/ Synthetic GitHub webhook payloads
 examples/               Synthetic snapshot and trusted policy
 schemas/                Versioned interoperability contracts
-docs/                   Architecture, evidence, security, research, ADRs, schema compatibility
-.github/                 Contribution templates and pinned CI workflows
-scripts/                 Formatting, schema, and test checks
+docs/                   Architecture, evidence, security, research, ADRs, schema compatibility, provider conformance
+.github/                Contribution templates and pinned CI workflows
+scripts/                Formatting, schema, and test checks
 ```
 
 ## Design boundaries

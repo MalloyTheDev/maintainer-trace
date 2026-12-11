@@ -68,7 +68,9 @@ if (contractProblems.length > 0) {
   for (const problem of contractProblems) process.stderr.write(`${problem}\n`);
   process.exit(1);
 }
-run(process.execPath, ["--test"]);
+// Node expands the glob itself, so only test files run and test/support helpers do not
+// appear as empty test files.
+run(process.execPath, ["--test", "test/**/*.test.ts"]);
 run(process.execPath, [
   "src/cli.ts",
   "evaluate",

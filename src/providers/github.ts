@@ -92,6 +92,8 @@ export function classifyFailure(response: ProviderResponse, body: unknown): Prov
   ) {
     return "rate_limited";
   }
+  // Observed behavior, not documented by GitHub: a suspended installation answers
+  // 403 with "suspended" in the message. The live verification record must confirm it.
   if (response.status === 403 && message.includes("suspended")) return "installation_suspended";
   if (response.status === 403) return "permission_denied";
   if (response.status === 404 || response.status === 410) return "not_found_or_no_access";
@@ -118,6 +120,9 @@ export function checkRunState(status: unknown, conclusion: unknown): CheckState 
     case "failure":
     case "timed_out":
     case "action_required":
+    // Defensive: startup_failure is not a documented check run conclusion. The
+    // documented ones are action_required, cancelled, failure, neutral, success,
+    // skipped, stale, and timed_out.
     case "startup_failure":
       return "fail";
     case "cancelled":
@@ -255,6 +260,10 @@ function failureText(failure: FetchFailure): string {
  * next page with an absolute URL; that URL is never followed. Only its page
  * number is read, and the next request is built from the canonical path, so a
  * hostile header cannot redirect the reader to another host or resource.
+ *
+ * Reading only the page number is valid because the endpoints read here are
+ * page-numbered. Do not reuse this for cursor-paginated endpoints, whose next
+ * link carries a cursor that this function would discard.
  */
 function nextPage(response: ProviderResponse, current: number): number | "malformed" | undefined {
   const link = header(response, "link");
@@ -555,6 +564,9 @@ async function collectRelated(
       break;
     }
     fetchedCount += 1;
+    // The issues endpoint serves both issues and pull requests. The id it returns
+    // is an issue id, not a pull request id, and the merged state below relies on
+    // pull_request.merged_at, which must be confirmed against live GitHub.
     const fetched = await reader.get(`/repos/${locator.owner}/${locator.repo}/issues/${reference.number}`);
     if (!fetched.ok) {
       omissions.push(`relatedChanges: #${reference.number} could not be read, ${failureText(fetched)}`);

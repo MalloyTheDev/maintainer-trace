@@ -1,6 +1,6 @@
 # Architecture
 
-Document status: target architecture plus a working in-memory vertical slice. Updated 2026-12-11.
+Document status: target architecture plus a working vertical slice: an in-memory evidence engine, a local SQLite webhook journal, and a GitHub reader verified against recorded responses. Updated 2026-12-11.
 
 ## Architectural thesis
 
@@ -142,7 +142,7 @@ Security classes remain separate:
 
 GitHub is the first real adapter. GitLab and Forgejo remain experimental until conformance fixtures prove webhook authentication, event semantics, pagination, revision binding, and permission failure behavior.
 
-The reader side of that rule is implemented. `ProviderAdapter` returns coverage and omissions per collection, a payload reference per item, and a revision check. The conformance harness replays recorded responses and computes a support level, and only a provider with a recorded live verification can be advertised. See [provider conformance](provider-conformance.md) and [ADR 0007](adr/0007-provider-conformance.md).
+The reader side of that rule is implemented. `ProviderAdapter` returns coverage and omissions per collection, a payload reference per item, and a revision check. The conformance harness replays recorded responses and computes a support level, and only a provider with a recorded live verification can be advertised. See [provider conformance](provider-conformance.md) and [ADR 0007](adr/0007-provider-conformance.md). In code, `ProviderAdapter` fills the `ProviderReader` role, and `GitHubWebhookIngress` with a `DeliveryJournal` fills the `WebhookAdapter` role for GitHub.
 
 ## Why not microservices yet
 

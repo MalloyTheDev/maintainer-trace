@@ -34,13 +34,17 @@ Exit gate: identical authenticated inputs and policy reproduce the same decision
 
 ## M2: Deterministic pull-request intelligence
 
-- [x] Complete changed-file collection with truncation detection (proven against recorded GitHub responses).
+Status: in progress.
+
+- [x] Complete changed-file collection with truncation detection (fixture-conformant against recorded GitHub responses; live transport arrives with the GitHub App).
 - [ ] Base-branch CODEOWNERS parser and conformance tests.
 - [x] Provider check/status ingestion with revision binding (recorded responses; live transport arrives with the GitHub App).
 - [x] Explicit linked-work discovery (same-repository references; cross-repository references are reported, not fetched).
-- [ ] Documentation policy rules.
+- [x] Documentation-change check for API-surface changes against configured documentation paths.
+- [ ] Broader documentation policy rules.
 - [ ] Supported-language API-surface analyzers.
-- [ ] JSON, terminal, Markdown, and GitHub Check projections.
+- [x] JSON, terminal, and Markdown projections.
+- [ ] GitHub Check projection.
 
 Exit gate: no partial provider response can be presented as complete, and no check from the wrong SHA can pass.
 

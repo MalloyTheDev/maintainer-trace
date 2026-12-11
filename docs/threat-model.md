@@ -1,6 +1,6 @@
 # Threat model
 
-Document status: initial design threat model, 2026-09-02, with the GitHub webhook ingress controls implemented on 2026-12-11. It does not certify a deployed system because no deployed service exists.
+Document status: initial design threat model, 2026-09-02, updated 2026-12-11 with the implemented GitHub webhook ingress controls and the provider reader's coverage and revision controls (recorded responses only). It does not certify a deployed system because no deployed service exists.
 
 ## Assets
 
@@ -61,7 +61,7 @@ These controls exist in `src/ingress/` and are exercised by the named tests. A r
 | Secret rotation without dropped deliveries | Multiple active secrets, matched secret id recorded per delivery | webhook-signature.test.ts: "during rotation the previous secret still verifies; after rotation it does not"; webhook-ingress.test.ts: "a delivery signed with the previous secret is accepted during rotation" |
 | Delivery-ID deduplication within an installation and repository | `UNIQUE (provider, installation_id, repository_id, delivery_id)` and one job per delivery in [journal.ts](../src/ingress/journal.ts) | webhook-ingress.test.ts: "a redelivery of the same delivery id produces no second job", "the same delivery id in another installation is a separate delivery", "a known delivery id with different bytes is a conflict" |
 | Captured-request replay under a new delivery id | `UNIQUE (provider, installation_id, repository_id, body_digest)`; replays recorded, no job | webhook-ingress.test.ts: "a captured body replayed under a new delivery id produces no second job" |
-| Durable journal and transactional enqueue | One `BEGIN IMMEDIATE` transaction for body, record, watermark, and job; WAL with full sync; 503 on failure | webhook-ingress.test.ts: "the journal survives a restart and still deduplicates", "a journal failure returns 503", "a journal written by an unknown schema version is refused" |
+| Durable journal and transactional enqueue | One `BEGIN IMMEDIATE` transaction for body, record, watermark, and job; WAL with full sync; 503 on failure | webhook-ingress.test.ts: "the journal survives a restart and still deduplicates", "a journal failure returns 503", "a failure inside the journal transaction rolls back every write of that delivery", "a journal written by an unknown schema version is refused" |
 | Out-of-order deliveries made explicit | Per-subject `updated_at` watermark; `in_order`, `out_of_order`, or `unordered` on every delivery and job | webhook-ingress.test.ts: "an older subject update arriving late is marked out of order", "the subject watermark does not move backwards", "events without a timestamped subject are explicitly unordered" |
 | Fast acknowledgement | No network calls or analysis in the request path; 10-second request and header timeouts | [webhook-server.test.ts](../test/webhook-server.test.ts): "a signed delivery over HTTP is acknowledged with 2XX well inside ten seconds", "the server bounds how long a request may take" |
 | Bounded payloads | 25 MB default limit, checked on declared length and while streaming | webhook-server.test.ts: "an oversized declared body is refused without reading it", "an oversized streamed body is cut off at the limit" |
@@ -97,6 +97,7 @@ A syntactically complete reproduction, a resolvable artifact, and an actually re
 
 - SHA-256 trace integrity does not establish source authenticity without authenticated receipts or signatures.
 - GitHub's webhook signature covers the body only. It has no timestamp and does not cover the delivery id header, so a captured request stays valid forever. Body-digest deduplication stops a replay from creating new work, but the receiver must still be served only over TLS.
+- Body-digest deduplication assumes two distinct deliveries never carry byte-identical bodies. GitHub documents only the delivery id as the replay defense, so a genuine byte-identical twin would be recorded as a replay with no job until reconciliation exists.
 - The local delivery journal stores raw payloads, which can include private repository data. Its file permissions and retention are an operator responsibility until retention controls ship.
 - Heuristic retrieval can still bias maintainers even when labeled correctly.
 - A human may over-trust a polished report despite limitations.

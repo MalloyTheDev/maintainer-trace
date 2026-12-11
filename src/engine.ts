@@ -2,6 +2,7 @@ import { hashCanonical } from "./canonical.ts";
 import { EvidenceLedger } from "./evidence-ledger.ts";
 import type {
   ChangeSnapshot,
+  CheckState,
   Claim,
   Confidence,
   DecisionTrace,
@@ -342,6 +343,15 @@ export function verifyDecisionTrace(trace: DecisionTrace): string[] {
   return errors;
 }
 
+/** Order used to pick the deciding record among current-head checks: higher is worse. */
+const CHECK_SEVERITY: Readonly<Record<CheckState, number>> = {
+  pass: 0,
+  unknown: 1,
+  pending: 2,
+  cancelled: 3,
+  fail: 4,
+};
+
 export function evaluate(
   snapshot: ChangeSnapshot,
   policy: MaintainerPolicy,
@@ -429,9 +439,19 @@ export function evaluate(
   const failedRequiredFindings: Finding[] = [];
   const unknownRequiredFindings: Finding[] = [];
   for (const requirement of policy.requiredChecks) {
-    const matching = snapshot.checks.find((check) =>
+    const candidates = snapshot.checks.filter((check) =>
       check.name === requirement.name && check.platform === requirement.platform
     );
+    const current = candidates.filter((check) => check.headSha === snapshot.subject.headSha);
+    // Several current-head records can share a name, for example the same job in
+    // two workflows or a status context named like a check run. The worst one
+    // decides, so a passing record can never hide a failing or unfinished one.
+    const matching = current.length > 0
+      ? current.reduce((worst, check) => CHECK_SEVERITY[check.state] > CHECK_SEVERITY[worst.state] ? check : worst)
+      : candidates[0];
+    if (current.length > 1 && new Set(current.map((check) => check.state)).size > 1) {
+      limitations.add(`Conflicting check records for ${requirement.name} (${requirement.platform}); the worst state was used`);
+    }
     let state: string = matching?.state ?? "unknown";
     let outcome: FindingOutcome = "unknown";
     let summary: string;
