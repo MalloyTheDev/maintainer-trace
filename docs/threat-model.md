@@ -1,6 +1,6 @@
 # Threat model
 
-Document status: initial design threat model, 2026-09-02. It does not certify a deployed system because no deployed service exists.
+Document status: initial design threat model, 2026-09-02, with the GitHub webhook ingress controls implemented on 2026-12-11. It does not certify a deployed system because no deployed service exists.
 
 ## Assets
 
@@ -50,6 +50,25 @@ No content instruction grants authority. Models receive bounded content with no 
 | Publicly harmful classification | Candidate language, cited rationale, human control, no reputation or AI-authorship score |
 | Supply-chain compromise | Immutable action/image pins, minimal dependencies, SBOM, signed provenance |
 
+## Implemented ingress controls
+
+These controls exist in `src/ingress/` and are exercised by the named tests. A row is only listed here when a test fails if the control is removed.
+
+| Control | Implementation | Tests |
+|---|---|---|
+| HMAC-SHA256 over untouched bytes, compared in constant time, before parsing | `verifyGitHubSignature` in [signature.ts](../src/ingress/signature.ts) | [webhook-signature.test.ts](../test/webhook-signature.test.ts): "a signature over the untouched bytes verifies", "re-encoding the JSON ... invalidates the signature", "changing one byte of the body invalidates the signature"; [webhook-ingress.test.ts](../test/webhook-ingress.test.ts): "a signed body that is not a JSON object is rejected after verification" |
+| Missing, malformed, and forged signatures rejected with no journal write | `GitHubWebhookIngress.receive` in [github-webhook.ts](../src/ingress/github-webhook.ts) | webhook-ingress.test.ts: "forged, missing, and malformed signatures are rejected and nothing is journaled"; webhook-signature.test.ts: "malformed signature headers are rejected before any comparison" |
+| Secret rotation without dropped deliveries | Multiple active secrets, matched secret id recorded per delivery | webhook-signature.test.ts: "during rotation the previous secret still verifies; after rotation it does not"; webhook-ingress.test.ts: "a delivery signed with the previous secret is accepted during rotation" |
+| Delivery-ID deduplication within an installation and repository | `UNIQUE (provider, installation_id, repository_id, delivery_id)` and one job per delivery in [journal.ts](../src/ingress/journal.ts) | webhook-ingress.test.ts: "a redelivery of the same delivery id produces no second job", "the same delivery id in another installation is a separate delivery", "a known delivery id with different bytes is a conflict" |
+| Captured-request replay under a new delivery id | `UNIQUE (provider, installation_id, repository_id, body_digest)`; replays recorded, no job | webhook-ingress.test.ts: "a captured body replayed under a new delivery id produces no second job" |
+| Durable journal and transactional enqueue | One `BEGIN IMMEDIATE` transaction for body, record, watermark, and job; WAL with full sync; 503 on failure | webhook-ingress.test.ts: "the journal survives a restart and still deduplicates", "a journal failure returns 503", "a journal written by an unknown schema version is refused" |
+| Out-of-order deliveries made explicit | Per-subject `updated_at` watermark; `in_order`, `out_of_order`, or `unordered` on every delivery and job | webhook-ingress.test.ts: "an older subject update arriving late is marked out of order", "the subject watermark does not move backwards", "events without a timestamped subject are explicitly unordered" |
+| Fast acknowledgement | No network calls or analysis in the request path; 10-second request and header timeouts | [webhook-server.test.ts](../test/webhook-server.test.ts): "a signed delivery over HTTP is acknowledged with 2XX well inside ten seconds", "the server bounds how long a request may take" |
+| Bounded payloads | 25 MB default limit, checked on declared length and while streaming | webhook-server.test.ts: "an oversized declared body is refused without reading it", "an oversized streamed body is cut off at the limit" |
+| No secrets or payload content in logs | Fixed log fields only; parser and storage error messages are never logged | webhook-ingress.test.ts: "logs carry identifiers and outcomes, never secrets or payload content"; webhook-signature.test.ts: "secret validation errors never include the secret value" |
+| Workers get a delivery reference, not a credential | `claimNextJob` returns a `DeliveryReference` | webhook-ingress.test.ts: "the worker receives a delivery reference and never a credential" |
+| Secrets kept out of process arguments | `serve-webhooks` reads secrets from the environment and refuses `--secret` | webhook-server.test.ts: "webhook secrets are refused as arguments and read from the environment" |
+
 ## Effects boundary
 
 The observation deployment requests read permissions only. Future publication uses a separate narrow credential and transactional outbox. Closing, rejecting, merging, changing code, and modifying labels remain disabled until each effect has:
@@ -77,6 +96,8 @@ A syntactically complete reproduction, a resolvable artifact, and an actually re
 ## Residual risks
 
 - SHA-256 trace integrity does not establish source authenticity without authenticated receipts or signatures.
+- GitHub's webhook signature covers the body only. It has no timestamp and does not cover the delivery id header, so a captured request stays valid forever. Body-digest deduplication stops a replay from creating new work, but the receiver must still be served only over TLS.
+- The local delivery journal stores raw payloads, which can include private repository data. Its file permissions and retention are an operator responsibility until retention controls ship.
 - Heuristic retrieval can still bias maintainers even when labeled correctly.
 - A human may over-trust a polished report despite limitations.
 - Provider APIs can omit or reinterpret fields across versions.

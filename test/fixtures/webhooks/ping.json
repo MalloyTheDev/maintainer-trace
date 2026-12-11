@@ -1,0 +1,6 @@
+{
+  "zen": "Keep it logically awesome.",
+  "hook_id": 123456,
+  "hook": { "type": "App", "events": ["pull_request"] },
+  "installation": { "id": 77 }
+}

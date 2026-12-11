@@ -1,0 +1,21 @@
+{
+  "action": "opened",
+  "number": 42,
+  "pull_request": {
+    "id": 5100042,
+    "number": 42,
+    "state": "open",
+    "title": "Fix Vulkan renderer fallback regression",
+    "body": "PRIVATE-PAYLOAD-SENTINEL: synthetic private description.",
+    "updated_at": "2026-12-01T10:00:00Z",
+    "head": { "sha": "2222222222222222222222222222222222222222" },
+    "base": { "sha": "1111111111111111111111111111111111111111", "ref": "main" }
+  },
+  "repository": {
+    "id": 9001,
+    "full_name": "example/renderer",
+    "private": true
+  },
+  "installation": { "id": 77 },
+  "sender": { "login": "example-contributor" }
+}

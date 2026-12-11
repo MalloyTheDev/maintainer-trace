@@ -6,6 +6,7 @@ All notable changes will be documented here. The project follows [Keep a Changel
 
 ### Added
 
+- GitHub webhook ingress: `X-Hub-Signature-256` verification over untouched bytes with constant-time comparison and secret rotation, delivery-ID and replayed-body deduplication per installation and repository, explicit out-of-order marking, and a durable SQLite delivery journal with a transactional job queue (`maintainer-trace serve-webhooks`). No new dependency; it uses `node:sqlite`.
 - JSON Schema 2020-12 checks for committed snapshot and policy fixtures, generated decision traces, and negative contract fixtures.
 - Dependency-free Node.js 24 evidence engine and CLI.
 - Content-addressed evidence, claims, findings, policy decisions, and trace verification.
