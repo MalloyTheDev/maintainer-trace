@@ -47,12 +47,13 @@ Implemented now:
 - Trace replay identity and tamper verification.
 - JSON Schema checks for committed fixtures, negative contract fixtures, and generated decision traces.
 - Tests for stale checks, partial coverage, untrusted policy, replay, and tampering.
+- A local GitHub webhook receiver that verifies `X-Hub-Signature-256` over the raw bytes before parsing, deduplicates deliveries, and journals each one with a queued job in SQLite.
 
 Not implemented yet:
 
-- GitHub webhook ingestion or API reads.
+- GitHub API reads, or a worker that analyzes queued deliveries.
 - CODEOWNERS parsing.
-- Durable storage, queues, installation identity, or tenant isolation.
+- PostgreSQL storage, installation identity, or tenant isolation.
 - Issue-template and reproducer analysis.
 - GitLab or Forgejo conformance.
 - Language-specific API compatibility analysis.
@@ -81,6 +82,15 @@ node src/cli.ts evaluate examples/pr-4821.snapshot.json \
 
 node src/cli.ts verify trace.json
 ```
+
+Receive GitHub webhooks locally (the receiver verifies and journals deliveries; it does not analyze them yet):
+
+```bash
+export MAINTAINER_TRACE_WEBHOOK_SECRET='<the webhook secret configured in GitHub>'
+node src/cli.ts serve-webhooks --journal deliveries.sqlite --port 8787
+```
+
+Point the GitHub webhook at `/webhooks/github` with content type `application/json`, behind TLS. During secret rotation, keep the old secret in `MAINTAINER_TRACE_WEBHOOK_SECRET_PREVIOUS` until GitHub sends with the new one. The journal file holds raw payloads, so treat it as private repository data.
 
 Example terminal report:
 

@@ -19,13 +19,16 @@ Exit gate: a third party can implement a compatible producer from the schemas wi
 
 ## M1: GitHub audit spine
 
-- GitHub App with minimum read permissions.
-- Raw-byte HMAC verification before JSON parsing.
-- Durable webhook journal and delivery-ID deduplication.
-- Fast acknowledgement and asynchronous processing.
-- Immutable snapshots bound to base and head SHA.
-- Reconciliation for missed or out-of-order deliveries.
-- PostgreSQL schema and content-addressed blob storage.
+Status: in progress.
+
+- [ ] GitHub App with minimum read permissions.
+- [x] Raw-byte HMAC verification before JSON parsing.
+- [x] Durable webhook journal and delivery-ID deduplication (local SQLite journal, [ADR 0006](docs/adr/0006-local-delivery-journal.md)).
+- [x] Fast acknowledgement with a transactional work queue.
+- [ ] Asynchronous workers that process queued deliveries.
+- [ ] Immutable snapshots bound to base and head SHA.
+- [ ] Reconciliation for missed or out-of-order deliveries. Out-of-order deliveries are already marked explicitly.
+- [ ] PostgreSQL schema and content-addressed blob storage.
 
 Exit gate: identical authenticated inputs and policy reproduce the same decision identity after a clean rebuild.
 
