@@ -1,0 +1,30 @@
+{
+  "description": "A primary rate limit stops collection and is reported as such.",
+  "requirements": [
+    "provider-unavailable"
+  ],
+  "request": {
+    "owner": "example",
+    "repo": "renderer",
+    "number": 42,
+    "observedAt": "2026-06-01T12:00:00Z",
+    "perPage": 100
+  },
+  "interactions": [
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 403,
+      "headers": {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": "1780315200"
+      },
+      "body": {
+        "message": "API rate limit exceeded for installation ID 77."
+      }
+    }
+  ],
+  "expect": {
+    "status": "unavailable",
+    "reason": "rate_limited"
+  }
+}

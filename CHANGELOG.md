@@ -6,6 +6,7 @@ All notable changes will be documented here. The project follows [Keep a Changel
 
 ### Added
 
+- GitHub pull-request reader with per-collection coverage and omissions, stale-check preservation, revision recheck, and lossless payload references, plus a provider conformance harness that runs recorded responses and only advertises providers with a live verification record.
 - JSON Schema 2020-12 checks for committed snapshot and policy fixtures, generated decision traces, and negative contract fixtures.
 - Dependency-free Node.js 24 evidence engine and CLI.
 - Content-addressed evidence, claims, findings, policy decisions, and trace verification.

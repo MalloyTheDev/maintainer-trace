@@ -35,8 +35,8 @@ No content instruction grants authority. Models receive bounded content with no 
 | Replay/duplicate delivery | Unique provider delivery key and idempotent state transitions |
 | Missed/out-of-order event | Durable journal, reconciliation, revision checks, supersession |
 | Stale report after force-push | Bind to base/head SHA and recheck before projection |
-| Partial provider data looks complete | Coverage on every snapshot and claim; omissions propagate |
-| Green check from wrong revision | Store check head SHA; mismatches become stale/unknown |
+| Partial provider data looks complete | Coverage on every snapshot and claim; omissions propagate; the provider reader marks short, failed, or unreadable lists partial or unknown |
+| Green check from wrong revision | Store check head SHA; mismatches become stale/unknown; the reader rechecks head and base after collection |
 | PR changes its own policy | Load policy only from the trusted base revision |
 | Prompt injection triggers mutation | Tool-less model boundary and deterministic effects policy |
 | Analyzer steals provider token | Snapshots only; tokens remain in provider brokers |
@@ -79,7 +79,8 @@ A syntactically complete reproduction, a resolvable artifact, and an actually re
 - SHA-256 trace integrity does not establish source authenticity without authenticated receipts or signatures.
 - Heuristic retrieval can still bias maintainers even when labeled correctly.
 - A human may over-trust a polished report despite limitations.
-- Provider APIs can omit or reinterpret fields across versions.
+- Provider APIs can omit or reinterpret fields across versions. Recorded conformance cassettes can drift from live behavior, which is why support also requires a live verification record.
+- A pagination `Link` header is attacker-influenced if a proxy or provider is compromised. The reader never requests its URL and reads only the page number.
 - Base-branch policy may itself be malicious or misconfigured.
 - No architecture completely removes moderation and community harm.
 

@@ -1,0 +1,166 @@
+{
+  "description": "Same-repository references are fetched, code is ignored, the pull request itself is skipped, and a cross-repository reference is named.",
+  "requirements": [
+    "related-references"
+  ],
+  "request": {
+    "owner": "example",
+    "repo": "renderer",
+    "number": 42,
+    "observedAt": "2026-06-01T12:00:00Z",
+    "perPage": 100
+  },
+  "interactions": [
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 200,
+      "body": {
+        "id": 900042,
+        "number": 42,
+        "state": "open",
+        "title": "Batch Vulkan descriptor updates",
+        "body": "Fixes #7. Follows up on #8 and example/renderer#8.\n\nRelated upstream: other-org/vk-utils#3.\n\nThe log shows `#99`, and this block is not a reference:\n\n```\nerror #100\n```\n\nThis is #42 itself.",
+        "user": {
+          "login": "contributor-a",
+          "id": 501
+        },
+        "html_url": "https://github.invalid/example/renderer/pull/42",
+        "labels": [
+          {
+            "name": "renderer"
+          }
+        ],
+        "head": {
+          "ref": "batch-descriptors",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "1111111111111111111111111111111111111111",
+          "repo": {
+            "id": 9001,
+            "full_name": "example/renderer",
+            "default_branch": "main"
+          }
+        },
+        "changed_files": 0,
+        "mergeable_state": "clean"
+      }
+    },
+    {
+      "path": "/repos/example/renderer/pulls/42/files?per_page=100&page=1",
+      "status": 200,
+      "body": []
+    },
+    {
+      "path": "/repos/example/renderer/commits/2222222222222222222222222222222222222222/check-runs?filter=latest&per_page=100&page=1",
+      "status": 200,
+      "body": {
+        "total_count": 0,
+        "check_runs": []
+      }
+    },
+    {
+      "path": "/repos/example/renderer/commits/2222222222222222222222222222222222222222/status?per_page=100&page=1",
+      "status": 200,
+      "body": {
+        "state": "pending",
+        "sha": "2222222222222222222222222222222222222222",
+        "total_count": 0,
+        "statuses": []
+      }
+    },
+    {
+      "path": "/repos/example/renderer/issues/7",
+      "status": 200,
+      "body": {
+        "id": 7007,
+        "number": 7,
+        "title": "Descriptor writes stall on large scenes",
+        "state": "open",
+        "html_url": "https://github.invalid/example/renderer/issues/7",
+        "user": {
+          "login": "reporter-b"
+        }
+      }
+    },
+    {
+      "path": "/repos/example/renderer/issues/8",
+      "status": 200,
+      "body": {
+        "id": 8008,
+        "number": 8,
+        "title": "Add descriptor pool statistics",
+        "state": "closed",
+        "html_url": "https://github.invalid/example/renderer/pull/8",
+        "pull_request": {
+          "url": "https://api.github.invalid/repositories/9001/pulls/8",
+          "merged_at": "2026-05-20T08:00:00Z"
+        }
+      }
+    },
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 200,
+      "body": {
+        "id": 900042,
+        "number": 42,
+        "state": "open",
+        "title": "Batch Vulkan descriptor updates",
+        "body": "Fixes #7. Follows up on #8 and example/renderer#8.\n\nRelated upstream: other-org/vk-utils#3.\n\nThe log shows `#99`, and this block is not a reference:\n\n```\nerror #100\n```\n\nThis is #42 itself.",
+        "user": {
+          "login": "contributor-a",
+          "id": 501
+        },
+        "html_url": "https://github.invalid/example/renderer/pull/42",
+        "labels": [
+          {
+            "name": "renderer"
+          }
+        ],
+        "head": {
+          "ref": "batch-descriptors",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "1111111111111111111111111111111111111111",
+          "repo": {
+            "id": 9001,
+            "full_name": "example/renderer",
+            "default_branch": "main"
+          }
+        },
+        "changed_files": 0,
+        "mergeable_state": "clean"
+      }
+    }
+  ],
+  "expect": {
+    "status": "collected",
+    "coverage": {
+      "relatedChanges": "partial"
+    },
+    "relatedChanges": [
+      {
+        "id": "7007",
+        "number": 7,
+        "type": "issue",
+        "title": "Descriptor writes stall on large scenes",
+        "url": "https://github.invalid/example/renderer/issues/7",
+        "state": "open"
+      },
+      {
+        "id": "8008",
+        "number": 8,
+        "type": "pull_request",
+        "title": "Add descriptor pool statistics",
+        "url": "https://github.invalid/example/renderer/pull/8",
+        "state": "merged"
+      }
+    ],
+    "omissions": [
+      "cross-repository reference other-org/vk-utils#3 was not collected"
+    ]
+  }
+}
