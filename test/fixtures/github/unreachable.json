@@ -1,0 +1,26 @@
+{
+  "description": "No response at all is reported as unreachable.",
+  "requirements": [
+    "provider-unavailable"
+  ],
+  "request": {
+    "owner": "example",
+    "repo": "renderer",
+    "number": 42,
+    "observedAt": "2026-06-01T12:00:00Z",
+    "perPage": 100
+  },
+  "interactions": [
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "error": "unreachable"
+    }
+  ],
+  "expect": {
+    "status": "unavailable",
+    "reason": "provider_unreachable",
+    "omissions": [
+      "no response from provider"
+    ]
+  }
+}

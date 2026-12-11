@@ -48,10 +48,12 @@ Implemented now:
 - JSON Schema checks for committed fixtures, negative contract fixtures, and generated decision traces.
 - Tests for stale checks, partial coverage, untrusted policy, replay, and tampering.
 - A local GitHub webhook receiver that verifies `X-Hub-Signature-256` over the raw bytes before parsing, deduplicates deliveries, and journals each one with a queued job in SQLite.
+- A GitHub pull-request reader that reports coverage and omissions for files, checks, and linked work, keeps each check's own head SHA, rechecks the revision, and keeps the raw responses. It is proven against recorded responses through a [provider conformance harness](docs/provider-conformance.md).
 
 Not implemented yet:
 
-- GitHub API reads, or a worker that analyzes queued deliveries.
+- A worker that analyzes queued deliveries.
+- A live GitHub API transport, GitHub App authentication, or installation tokens. The GitHub reader runs only against recorded responses today.
 - CODEOWNERS parsing.
 - PostgreSQL storage, installation identity, or tenant isolation.
 - Issue-template and reproducer analysis.
@@ -143,7 +145,9 @@ Caption: Target MVP flow. The current scaffold begins at the immutable normalize
 
 ```text
 src/                    Evidence engine, domain types, CLI, renderers
+src/providers/          Provider reader interface, GitHub reader, conformance harness
 test/                   Node test-runner suites
+test/fixtures/github/   Recorded GitHub responses for provider conformance
 examples/               Synthetic snapshot and trusted policy
 schemas/                Versioned interoperability contracts
 docs/                   Architecture, evidence, security, research, ADRs, schema compatibility
@@ -166,6 +170,7 @@ scripts/                 Formatting, schema, and test checks
 - [Architecture](docs/architecture.md)
 - [Evidence and claim model](docs/evidence-model.md)
 - [Schema compatibility](docs/schema-compatibility.md)
+- [Provider conformance](docs/provider-conformance.md)
 - [Threat model](docs/threat-model.md)
 - [Roadmap](ROADMAP.md)
 - [Research landscape](docs/research/landscape-2026-09-02.md)

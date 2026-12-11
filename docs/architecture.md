@@ -1,6 +1,6 @@
 # Architecture
 
-Document status: target architecture plus a working in-memory vertical slice. Updated 2026-09-02.
+Document status: target architecture plus a working in-memory vertical slice. Updated 2026-12-11.
 
 ## Architectural thesis
 
@@ -8,7 +8,7 @@ MaintainerTrace is an evidence engine with an attention-policy layer. It is not 
 
 The first deployable system should be a modular monolith with asynchronous workers, PostgreSQL, and content-addressed blob storage. This keeps transactions, migrations, local development, and operational reasoning manageable while preserving package boundaries that can be split later if measurements justify it.
 
-The current repository implements the provider-neutral domain, evidence ledger, deterministic rules, renderers, and replay verifier in memory. Committed fixtures and a generated decision trace are validated against the JSON Schemas during `npm run check`. A local GitHub webhook ingress verifies signatures, journals deliveries in SQLite, and queues delivery references for workers (see [ADR 0006](adr/0006-local-delivery-journal.md)). Providers, analysis workers, PostgreSQL persistence, and effects remain design-only.
+The current repository implements the provider-neutral domain, evidence ledger, deterministic rules, renderers, and replay verifier in memory. Committed fixtures and a generated decision trace are validated against the JSON Schemas during `npm run check`. A local GitHub webhook ingress verifies signatures, journals deliveries in SQLite, and queues delivery references for workers (see [ADR 0006](adr/0006-local-delivery-journal.md)). A GitHub pull-request reader and a provider conformance harness run against recorded responses; there is no live provider transport yet. Analysis workers, PostgreSQL persistence, and effects remain design-only.
 
 ## System context
 
@@ -74,7 +74,7 @@ Caption: Provider credentials remain in adapters and effects workers. Analyzers 
 | Context | Responsibility | MVP state |
 |---|---|---|
 | `ingress` | Signature verification, limits, deduplication, durable receipt | Local GitHub slice: HMAC verification, SQLite journal, transactional job queue |
-| `provider-github` | GitHub normalization, authenticated reads, report projection | Planned |
+| `provider-github` | GitHub normalization, authenticated reads, report projection | Reader passes recorded conformance; live reads planned |
 | `domain` | Repository, subject, revision, check, claim, and evidence types | Scaffolded |
 | `snapshot` | Immutable subject state and coverage | Input contract scaffolded |
 | `analysis` | Analyzer orchestration and coverage propagation | In-memory vertical slice |
@@ -141,6 +141,8 @@ Security classes remain separate:
 - `ProviderPublisher`: narrow, policy-approved projections and effects.
 
 GitHub is the first real adapter. GitLab and Forgejo remain experimental until conformance fixtures prove webhook authentication, event semantics, pagination, revision binding, and permission failure behavior.
+
+The reader side of that rule is implemented. `ProviderAdapter` returns coverage and omissions per collection, a payload reference per item, and a revision check. The conformance harness replays recorded responses and computes a support level, and only a provider with a recorded live verification can be advertised. See [provider conformance](provider-conformance.md) and [ADR 0007](adr/0007-provider-conformance.md).
 
 ## Why not microservices yet
 

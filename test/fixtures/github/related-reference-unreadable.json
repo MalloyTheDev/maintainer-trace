@@ -1,0 +1,150 @@
+{
+  "description": "A referenced issue that cannot be read is named, and the collection is partial.",
+  "requirements": [
+    "related-references"
+  ],
+  "request": {
+    "owner": "example",
+    "repo": "renderer",
+    "number": 42,
+    "observedAt": "2026-06-01T12:00:00Z",
+    "perPage": 100
+  },
+  "interactions": [
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 200,
+      "body": {
+        "id": 900042,
+        "number": 42,
+        "state": "open",
+        "title": "Batch Vulkan descriptor updates",
+        "body": "Closes #9 and #10.",
+        "user": {
+          "login": "contributor-a",
+          "id": 501
+        },
+        "html_url": "https://github.invalid/example/renderer/pull/42",
+        "labels": [
+          {
+            "name": "renderer"
+          }
+        ],
+        "head": {
+          "ref": "batch-descriptors",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "1111111111111111111111111111111111111111",
+          "repo": {
+            "id": 9001,
+            "full_name": "example/renderer",
+            "default_branch": "main"
+          }
+        },
+        "changed_files": 0,
+        "mergeable_state": "clean"
+      }
+    },
+    {
+      "path": "/repos/example/renderer/pulls/42/files?per_page=100&page=1",
+      "status": 200,
+      "body": []
+    },
+    {
+      "path": "/repos/example/renderer/commits/2222222222222222222222222222222222222222/check-runs?filter=latest&per_page=100&page=1",
+      "status": 200,
+      "body": {
+        "total_count": 0,
+        "check_runs": []
+      }
+    },
+    {
+      "path": "/repos/example/renderer/commits/2222222222222222222222222222222222222222/status?per_page=100&page=1",
+      "status": 200,
+      "body": {
+        "state": "pending",
+        "sha": "2222222222222222222222222222222222222222",
+        "total_count": 0,
+        "statuses": []
+      }
+    },
+    {
+      "path": "/repos/example/renderer/issues/9",
+      "status": 404,
+      "body": {
+        "message": "Not Found"
+      }
+    },
+    {
+      "path": "/repos/example/renderer/issues/10",
+      "status": 200,
+      "body": {
+        "id": 1010,
+        "number": 10,
+        "title": "Closed without a fix",
+        "state": "closed",
+        "html_url": "https://github.invalid/example/renderer/pull/10",
+        "pull_request": {
+          "merged_at": null
+        }
+      }
+    },
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 200,
+      "body": {
+        "id": 900042,
+        "number": 42,
+        "state": "open",
+        "title": "Batch Vulkan descriptor updates",
+        "body": "Closes #9 and #10.",
+        "user": {
+          "login": "contributor-a",
+          "id": 501
+        },
+        "html_url": "https://github.invalid/example/renderer/pull/42",
+        "labels": [
+          {
+            "name": "renderer"
+          }
+        ],
+        "head": {
+          "ref": "batch-descriptors",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "1111111111111111111111111111111111111111",
+          "repo": {
+            "id": 9001,
+            "full_name": "example/renderer",
+            "default_branch": "main"
+          }
+        },
+        "changed_files": 0,
+        "mergeable_state": "clean"
+      }
+    }
+  ],
+  "expect": {
+    "status": "collected",
+    "coverage": {
+      "relatedChanges": "partial"
+    },
+    "relatedChanges": [
+      {
+        "id": "1010",
+        "number": 10,
+        "type": "pull_request",
+        "title": "Closed without a fix",
+        "url": "https://github.invalid/example/renderer/pull/10",
+        "state": "closed"
+      }
+    ],
+    "omissions": [
+      "#9 could not be read, not found or no access (HTTP 404)"
+    ]
+  }
+}

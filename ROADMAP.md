@@ -34,13 +34,13 @@ Exit gate: identical authenticated inputs and policy reproduce the same decision
 
 ## M2: Deterministic pull-request intelligence
 
-- Complete changed-file collection with truncation detection.
-- Base-branch CODEOWNERS parser and conformance tests.
-- Provider check/status ingestion with revision binding.
-- Explicit linked-work discovery.
-- Documentation policy rules.
-- Supported-language API-surface analyzers.
-- JSON, terminal, Markdown, and GitHub Check projections.
+- [x] Complete changed-file collection with truncation detection (proven against recorded GitHub responses).
+- [ ] Base-branch CODEOWNERS parser and conformance tests.
+- [x] Provider check/status ingestion with revision binding (recorded responses; live transport arrives with the GitHub App).
+- [x] Explicit linked-work discovery (same-repository references; cross-repository references are reported, not fetched).
+- [ ] Documentation policy rules.
+- [ ] Supported-language API-surface analyzers.
+- [ ] JSON, terminal, Markdown, and GitHub Check projections.
 
 Exit gate: no partial provider response can be presented as complete, and no check from the wrong SHA can pass.
 
@@ -88,7 +88,7 @@ Exit gate: models beat deterministic baselines on a representative holdout witho
 
 ## Later provider work
 
-GitLab and Forgejo follow a provider conformance harness after the GitHub audit spine is stable. Their adapter interfaces may land earlier, but support will not be advertised until webhook security, pagination, event ordering, permission failure, and provider-version fixtures pass.
+GitLab and Forgejo follow a provider conformance harness after the GitHub audit spine is stable. Their adapter interfaces may land earlier, but support will not be advertised until webhook security, pagination, event ordering, permission failure, and provider-version fixtures pass. The reader conformance harness exists ([provider conformance](docs/provider-conformance.md)); webhook and event-ordering conformance for other forges does not yet.
 
 ## Explicitly deferred
 
