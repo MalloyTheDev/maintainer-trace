@@ -22,7 +22,7 @@ npm run test:coverage
 npm run demo
 ```
 
-Node 24 executes this repository's erasable TypeScript syntax directly. The scaffold currently has no third-party runtime or development dependencies.
+Node 24 executes this repository's erasable TypeScript syntax directly. The only runtime dependency is `@cfworker/json-schema`. It validates the published JSON Schemas, has no transitive dependencies, and interprets schemas instead of compiling them into code. The trust and compatibility notes are in [schema compatibility](docs/schema-compatibility.md) and [ADR 0005](docs/adr/0005-json-schema-contracts.md).
 
 ## Proposing a change
 

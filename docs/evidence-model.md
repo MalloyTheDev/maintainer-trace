@@ -18,7 +18,7 @@ An evidence record contains:
 - Complete/partial/unknown coverage.
 - Canonicalized data and a SHA-256 digest.
 
-The digest detects mutation of the serialized trace. It does not prove that a provider originally emitted the data. Authenticity will require a stored, verified webhook receipt or authenticated API observation, then optional signed bundles.
+The digest detects mutation of the serialized trace. It does not prove that a provider originally emitted the data. Schema validation is the same kind of limit: a document can match `schemas/` and still be unauthenticated, incomplete in fact, or the wrong policy for that base revision. Authenticity will require a stored, verified webhook receipt or authenticated API observation, then optional signed bundles. See [schema compatibility](schema-compatibility.md).
 
 ## Claims
 

@@ -11,7 +11,7 @@ Status: in progress.
 - [x] Replayable decision digest and verification CLI.
 - [x] Synthetic pull-request fixture and deterministic rules.
 - [x] Initial threat model, research register, and ADRs.
-- [ ] Validate committed JSON Schemas against every fixture in CI.
+- [x] Validate committed JSON Schemas against every fixture in CI.
 - [ ] Add a formal claim taxonomy and compatibility policy.
 - [ ] Establish benchmark-data governance and privacy rules.
 

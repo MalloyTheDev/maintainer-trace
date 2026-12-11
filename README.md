@@ -45,6 +45,7 @@ Implemented now:
 - Deterministic title/path similarity for duplicate candidates.
 - Policy-derived review priority with cited reasons.
 - Trace replay identity and tamper verification.
+- JSON Schema checks for committed fixtures, negative contract fixtures, and generated decision traces.
 - Tests for stale checks, partial coverage, untrusted policy, replay, and tampering.
 
 Not implemented yet:
@@ -60,7 +61,7 @@ Not implemented yet:
 
 ## Quick start
 
-Requirements: Node.js 24 or newer. The scaffold has no third-party runtime or development dependencies.
+Requirements: Node.js 24 or newer. The only runtime dependency is `@cfworker/json-schema`, which validates the published JSON Schemas. See [schema compatibility](docs/schema-compatibility.md).
 
 ```bash
 git clone https://github.com/MalloyTheDev/maintainer-trace.git
@@ -135,9 +136,9 @@ src/                    Evidence engine, domain types, CLI, renderers
 test/                   Node test-runner suites
 examples/               Synthetic snapshot and trusted policy
 schemas/                Versioned interoperability contracts
-docs/                   Architecture, evidence, security, research, ADRs
+docs/                   Architecture, evidence, security, research, ADRs, schema compatibility
 .github/                 Contribution templates and pinned CI workflows
-scripts/                 Dependency-free repository checks
+scripts/                 Formatting, schema, and test checks
 ```
 
 ## Design boundaries
@@ -154,6 +155,7 @@ scripts/                 Dependency-free repository checks
 
 - [Architecture](docs/architecture.md)
 - [Evidence and claim model](docs/evidence-model.md)
+- [Schema compatibility](docs/schema-compatibility.md)
 - [Threat model](docs/threat-model.md)
 - [Roadmap](ROADMAP.md)
 - [Research landscape](docs/research/landscape-2026-09-02.md)

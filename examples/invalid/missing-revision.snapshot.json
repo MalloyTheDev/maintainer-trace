@@ -1,0 +1,92 @@
+{
+  "schemaVersion": "0.1.0",
+  "provider": "fixture",
+  "repository": {
+    "id": "repo-42",
+    "slug": "example/renderer",
+    "defaultBranch": "main"
+  },
+  "subject": {
+    "type": "pull_request",
+    "id": "pr-4821",
+    "number": 4821,
+    "title": "Fix Vulkan renderer fallback regression",
+    "body": "Restores fallback selection when a surface capability changes.",
+    "author": "example-contributor",
+    "url": "https://example.invalid/example/renderer/pull/4821",
+    "labels": [
+      "bug"
+    ]
+  },
+  "observedAt": "2026-09-02T00:00:00.000Z",
+  "files": [
+    {
+      "path": "renderer/vulkan/fallback.ts",
+      "status": "modified",
+      "additions": 24,
+      "deletions": 8
+    },
+    {
+      "path": "renderer/vulkan/public-api.ts",
+      "status": "modified",
+      "additions": 6,
+      "deletions": 2
+    }
+  ],
+  "checks": [
+    {
+      "name": "test",
+      "platform": "linux",
+      "state": "pass",
+      "headSha": "2222222222222222222222222222222222222222",
+      "url": "https://example.invalid/checks/991"
+    },
+    {
+      "name": "test",
+      "platform": "windows",
+      "state": "pass",
+      "headSha": "2222222222222222222222222222222222222222",
+      "url": "https://example.invalid/checks/992"
+    }
+  ],
+  "relatedChanges": [
+    {
+      "id": "pr-4788",
+      "number": 4788,
+      "type": "pull_request",
+      "title": "Fix Vulkan renderer fallback",
+      "url": "https://example.invalid/example/renderer/pull/4788",
+      "state": "open",
+      "files": [
+        "renderer/vulkan/fallback.ts",
+        "renderer/vulkan/public-api.ts"
+      ]
+    },
+    {
+      "id": "issue-3920",
+      "number": 3920,
+      "type": "issue",
+      "title": "Vulkan validation warning during startup",
+      "url": "https://example.invalid/example/renderer/issues/3920",
+      "state": "closed"
+    }
+  ],
+  "coverage": {
+    "files": "complete",
+    "checks": "complete",
+    "relatedChanges": "complete",
+    "omissions": []
+  },
+  "signals": {
+    "apiChange": {
+      "value": true,
+      "evidence": [
+        {
+          "locator": "diff:renderer/vulkan/public-api.ts#export-selectFallback",
+          "claim": "The exported selectFallback signature adds a required capability argument.",
+          "immutableRef": "2222222222222222222222222222222222222222"
+        }
+      ]
+    }
+  }
+}

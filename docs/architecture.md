@@ -8,7 +8,7 @@ MaintainerTrace is an evidence engine with an attention-policy layer. It is not 
 
 The first deployable system should be a modular monolith with asynchronous workers, PostgreSQL, and content-addressed blob storage. This keeps transactions, migrations, local development, and operational reasoning manageable while preserving package boundaries that can be split later if measurements justify it.
 
-The current repository implements the provider-neutral domain, evidence ledger, deterministic rules, renderers, and replay verifier in memory. Ingress, providers, persistence, and effects remain design-only.
+The current repository implements the provider-neutral domain, evidence ledger, deterministic rules, renderers, and replay verifier in memory. Committed fixtures and a generated decision trace are validated against the JSON Schemas during `npm run check`. Ingress, providers, persistence, and effects remain design-only.
 
 ## System context
 

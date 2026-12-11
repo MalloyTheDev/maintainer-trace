@@ -188,9 +188,30 @@ function coverageStatus(snapshot: ChangeSnapshot): Claim["coverage"] {
   return { status, omissions: [...snapshot.coverage.omissions] };
 }
 
+const RFC3339_DATE_TIME = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$/;
+
 function assertIsoDate(value: string, label: string): void {
-  if (!value || Number.isNaN(Date.parse(value))) {
+  if (typeof value !== "string" || !RFC3339_DATE_TIME.test(value) || Number.isNaN(Date.parse(value))) {
     throw new Error(`${label} must be an ISO-8601 timestamp`);
+  }
+}
+
+function assertCoverage(snapshot: ChangeSnapshot): void {
+  const coverage = snapshot.coverage;
+  const states = ["complete", "partial", "unknown"];
+  if (!coverage) {
+    throw new Error("Snapshot coverage must use complete, partial, or unknown");
+  }
+  for (const field of ["files", "checks", "relatedChanges"] as const) {
+    if (!states.includes(coverage[field])) {
+      throw new Error(`Snapshot coverage.${field} must be complete, partial, or unknown`);
+    }
+  }
+  if (
+    !Array.isArray(coverage.omissions)
+    || coverage.omissions.some((item) => typeof item !== "string" || item.length === 0)
+  ) {
+    throw new Error("Snapshot coverage.omissions must be non-empty strings");
   }
 }
 
@@ -211,6 +232,7 @@ export function assertInputs(
   if (!Array.isArray(snapshot.files) || !Array.isArray(snapshot.checks)) {
     throw new Error("Snapshot files and checks must be arrays");
   }
+  assertCoverage(snapshot);
   if (
     snapshot.subject.type !== "issue"
     && (!snapshot.subject.baseSha || !snapshot.subject.headSha)

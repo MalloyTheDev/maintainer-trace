@@ -17,5 +17,8 @@
     "demo:json": "node src/cli.ts evaluate examples/pr-4821.snapshot.json --policy examples/policy.json --evaluated-at 2026-09-02T00:00:00.000Z",
     "test": "node --test",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-functions=90 --test-coverage-branches=80"
+  },
+  "dependencies": {
+    "@cfworker/json-schema": "^4.1.8"
   }
 }

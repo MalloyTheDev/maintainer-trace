@@ -62,6 +62,12 @@ if (formattingErrors > 0) process.exit(1);
 for (const path of files.filter((file) => [".ts", ".mjs"].includes(extname(file)))) {
   run(process.execPath, ["--check", path]);
 }
+const { checkCommittedContracts } = await import("../src/schema.ts");
+const contractProblems = await checkCommittedContracts();
+if (contractProblems.length > 0) {
+  for (const problem of contractProblems) process.stderr.write(`${problem}\n`);
+  process.exit(1);
+}
 run(process.execPath, ["--test"]);
 run(process.execPath, [
   "src/cli.ts",
