@@ -1,0 +1,32 @@
+{
+  "description": "The installation cannot read the pull request, so nothing is collected.",
+  "requirements": [
+    "missing-permission"
+  ],
+  "request": {
+    "owner": "example",
+    "repo": "renderer",
+    "number": 42,
+    "observedAt": "2026-06-01T12:00:00Z",
+    "perPage": 100
+  },
+  "interactions": [
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 403,
+      "headers": {
+        "x-ratelimit-remaining": "4999"
+      },
+      "body": {
+        "message": "Resource not accessible by integration"
+      }
+    }
+  ],
+  "expect": {
+    "status": "unavailable",
+    "reason": "permission_denied",
+    "omissions": [
+      "permission denied (HTTP 403)"
+    ]
+  }
+}

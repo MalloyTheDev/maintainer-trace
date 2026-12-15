@@ -1,0 +1,238 @@
+{
+  "description": "A green Windows run is for an older head SHA; it keeps that SHA and is listed after current checks.",
+  "requirements": [
+    "current-and-stale-checks"
+  ],
+  "request": {
+    "owner": "example",
+    "repo": "renderer",
+    "number": 42,
+    "observedAt": "2026-06-01T12:00:00Z",
+    "perPage": 100
+  },
+  "interactions": [
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 200,
+      "body": {
+        "id": 900042,
+        "number": 42,
+        "state": "open",
+        "title": "Batch Vulkan descriptor updates",
+        "body": "Batches descriptor writes in the Vulkan backend.",
+        "user": {
+          "login": "contributor-a",
+          "id": 501
+        },
+        "html_url": "https://github.invalid/example/renderer/pull/42",
+        "labels": [
+          {
+            "name": "renderer"
+          }
+        ],
+        "head": {
+          "ref": "batch-descriptors",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "1111111111111111111111111111111111111111",
+          "repo": {
+            "id": 9001,
+            "full_name": "example/renderer",
+            "default_branch": "main"
+          }
+        },
+        "changed_files": 1,
+        "mergeable_state": "clean"
+      }
+    },
+    {
+      "path": "/repos/example/renderer/pulls/42/files?per_page=100&page=1",
+      "status": 200,
+      "body": [
+        {
+          "sha": "5555555555555555555555555555555555555555",
+          "filename": "renderer/vulkan/descriptors.cpp",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 0,
+          "changes": 1,
+          "blob_url": "https://github.invalid/example/renderer/blob/2222222222222222222222222222222222222222/renderer/vulkan/descriptors.cpp"
+        }
+      ]
+    },
+    {
+      "path": "/repos/example/renderer/commits/2222222222222222222222222222222222222222/check-runs?filter=latest&per_page=100&page=1",
+      "status": 200,
+      "body": {
+        "total_count": 4,
+        "check_runs": [
+          {
+            "id": 11,
+            "name": "test (linux)",
+            "head_sha": "2222222222222222222222222222222222222222",
+            "status": "completed",
+            "conclusion": "success",
+            "html_url": "https://github.invalid/example/renderer/actions/runs/11",
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-06-01T11:10:00Z"
+          },
+          {
+            "id": 12,
+            "name": "test (windows)",
+            "head_sha": "3333333333333333333333333333333333333333",
+            "status": "completed",
+            "conclusion": "success",
+            "html_url": "https://github.invalid/example/renderer/actions/runs/12",
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-06-01T11:05:00Z"
+          },
+          {
+            "id": 13,
+            "name": "test (macos)",
+            "head_sha": "2222222222222222222222222222222222222222",
+            "status": "in_progress",
+            "conclusion": null,
+            "html_url": "https://github.invalid/example/renderer/actions/runs/13",
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": null
+          },
+          {
+            "id": 14,
+            "name": "lint",
+            "head_sha": "2222222222222222222222222222222222222222",
+            "status": "completed",
+            "conclusion": "neutral",
+            "html_url": "https://github.invalid/example/renderer/actions/runs/14",
+            "app": {
+              "slug": "github-actions"
+            },
+            "completed_at": "2026-06-01T11:11:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "path": "/repos/example/renderer/commits/2222222222222222222222222222222222222222/status?per_page=100&page=1",
+      "status": 200,
+      "body": {
+        "state": "failure",
+        "sha": "2222222222222222222222222222222222222222",
+        "total_count": 2,
+        "statuses": [
+          {
+            "context": "license/cla",
+            "state": "success",
+            "target_url": "https://github.invalid/example/renderer/cla/42",
+            "updated_at": "2026-06-01T09:00:00Z",
+            "id": 71
+          },
+          {
+            "context": "deploy-preview",
+            "state": "error",
+            "target_url": null,
+            "updated_at": "2026-06-01T09:30:00Z",
+            "id": 72
+          }
+        ]
+      }
+    },
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 200,
+      "body": {
+        "id": 900042,
+        "number": 42,
+        "state": "open",
+        "title": "Batch Vulkan descriptor updates",
+        "body": "Batches descriptor writes in the Vulkan backend.",
+        "user": {
+          "login": "contributor-a",
+          "id": 501
+        },
+        "html_url": "https://github.invalid/example/renderer/pull/42",
+        "labels": [
+          {
+            "name": "renderer"
+          }
+        ],
+        "head": {
+          "ref": "batch-descriptors",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "1111111111111111111111111111111111111111",
+          "repo": {
+            "id": 9001,
+            "full_name": "example/renderer",
+            "default_branch": "main"
+          }
+        },
+        "changed_files": 1,
+        "mergeable_state": "clean"
+      }
+    }
+  ],
+  "expect": {
+    "status": "collected",
+    "coverage": {
+      "checks": "complete"
+    },
+    "checks": [
+      {
+        "name": "test",
+        "platform": "linux",
+        "state": "pass",
+        "headSha": "2222222222222222222222222222222222222222",
+        "url": "https://github.invalid/example/renderer/actions/runs/11",
+        "completedAt": "2026-06-01T11:10:00Z"
+      },
+      {
+        "name": "test",
+        "platform": "macos",
+        "state": "pending",
+        "headSha": "2222222222222222222222222222222222222222",
+        "url": "https://github.invalid/example/renderer/actions/runs/13"
+      },
+      {
+        "name": "lint",
+        "state": "unknown",
+        "headSha": "2222222222222222222222222222222222222222",
+        "url": "https://github.invalid/example/renderer/actions/runs/14",
+        "completedAt": "2026-06-01T11:11:00Z"
+      },
+      {
+        "name": "license/cla",
+        "state": "pass",
+        "headSha": "2222222222222222222222222222222222222222",
+        "url": "https://github.invalid/example/renderer/cla/42",
+        "completedAt": "2026-06-01T09:00:00Z"
+      },
+      {
+        "name": "deploy-preview",
+        "state": "fail",
+        "headSha": "2222222222222222222222222222222222222222",
+        "completedAt": "2026-06-01T09:30:00Z"
+      },
+      {
+        "name": "test",
+        "platform": "windows",
+        "state": "pass",
+        "headSha": "3333333333333333333333333333333333333333",
+        "url": "https://github.invalid/example/renderer/actions/runs/12",
+        "completedAt": "2026-06-01T11:05:00Z"
+      }
+    ],
+    "omissions": [
+      "check run \"test (windows)\" reports head SHA 3333333333333333333333333333333333333333"
+    ]
+  }
+}

@@ -62,7 +62,15 @@ if (formattingErrors > 0) process.exit(1);
 for (const path of files.filter((file) => [".ts", ".mjs"].includes(extname(file)))) {
   run(process.execPath, ["--check", path]);
 }
-run(process.execPath, ["--test"]);
+const { checkCommittedContracts } = await import("../src/schema.ts");
+const contractProblems = await checkCommittedContracts();
+if (contractProblems.length > 0) {
+  for (const problem of contractProblems) process.stderr.write(`${problem}\n`);
+  process.exit(1);
+}
+// Node expands the glob itself, so only test files run and test/support helpers do not
+// appear as empty test files.
+run(process.execPath, ["--test", "test/**/*.test.ts"]);
 run(process.execPath, [
   "src/cli.ts",
   "evaluate",

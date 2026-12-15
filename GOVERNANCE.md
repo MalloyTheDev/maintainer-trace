@@ -18,7 +18,7 @@ Security fixes may be developed privately and documented after coordinated discl
 
 ## Releases and compatibility
 
-Pre-1.0 releases may change contracts, but breaking changes must be called out in the changelog and accompanied by schema-version guidance. A release requires passing protected-branch checks, a maintainer review, and published release notes. Signed provenance and an SBOM are roadmap requirements before a production claim.
+Pre-1.0 releases may change contracts, but breaking changes must be called out in the changelog and accompanied by schema-version guidance. The schema rule is [schema compatibility](docs/schema-compatibility.md). A release requires passing protected-branch checks, a maintainer review, and published release notes. Signed provenance and an SBOM are roadmap requirements before a production claim.
 
 ## Project values
 

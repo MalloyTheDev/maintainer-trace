@@ -117,6 +117,29 @@ test("invalid schemas, dates, identifiers, and thresholds are rejected", async (
   assert.throws(() => assertInputs({ ...snapshot, schemaVersion: "9" as "0.1.0" }, policy), /Unsupported snapshot schema/);
   assert.throws(() => assertInputs(snapshot, { ...policy, schemaVersion: "9" as "0.1.0" }), /Unsupported policy schema/);
   assert.throws(() => assertInputs({ ...snapshot, observedAt: "yesterday" }, policy), /ISO-8601/);
+  assert.throws(() => assertInputs({ ...snapshot, observedAt: "2026-09-02T00:00:00" }, policy), /ISO-8601/);
+  assert.throws(() => assertInputs({ ...snapshot, observedAt: 1 as unknown as string }, policy), /ISO-8601/);
+  assert.throws(() => assertInputs({ ...snapshot, observedAt: "2026-13-40T00:00:00Z" }, policy), /ISO-8601/);
+  assert.throws(
+    () => assertInputs({ ...snapshot, coverage: undefined as unknown as ChangeSnapshot["coverage"] }, policy),
+    /must use complete, partial, or unknown/,
+  );
+  const badCoverage = structuredClone(snapshot);
+  badCoverage.coverage.files = "truncated" as ChangeSnapshot["coverage"]["files"];
+  assert.throws(() => assertInputs(badCoverage, policy), /coverage\.files/);
+  badCoverage.coverage.files = "complete";
+  badCoverage.coverage.checks = "truncated" as ChangeSnapshot["coverage"]["checks"];
+  assert.throws(() => assertInputs(badCoverage, policy), /coverage\.checks/);
+  badCoverage.coverage.checks = "complete";
+  badCoverage.coverage.relatedChanges = "truncated" as ChangeSnapshot["coverage"]["relatedChanges"];
+  assert.throws(() => assertInputs(badCoverage, policy), /coverage\.relatedChanges/);
+  badCoverage.coverage.relatedChanges = "complete";
+  badCoverage.coverage.omissions = [""];
+  assert.throws(() => assertInputs(badCoverage, policy), /omissions/);
+  badCoverage.coverage.omissions = [1 as unknown as string];
+  assert.throws(() => assertInputs(badCoverage, policy), /omissions/);
+  badCoverage.coverage.omissions = "missing" as unknown as string[];
+  assert.throws(() => assertInputs(badCoverage, policy), /omissions/);
   assert.throws(() => assertInputs({ ...snapshot, repository: { ...snapshot.repository, slug: "" } }, policy), /identifiers/);
   assert.throws(() => assertInputs({ ...snapshot, files: null as unknown as ChangeSnapshot["files"] }, policy), /must be arrays/);
   assert.throws(

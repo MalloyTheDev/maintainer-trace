@@ -11,7 +11,7 @@ Status: in progress.
 - [x] Replayable decision digest and verification CLI.
 - [x] Synthetic pull-request fixture and deterministic rules.
 - [x] Initial threat model, research register, and ADRs.
-- [ ] Validate committed JSON Schemas against every fixture in CI.
+- [x] Validate committed JSON Schemas against every fixture in CI.
 - [ ] Add a formal claim taxonomy and compatibility policy.
 - [ ] Establish benchmark-data governance and privacy rules.
 
@@ -19,25 +19,32 @@ Exit gate: a third party can implement a compatible producer from the schemas wi
 
 ## M1: GitHub audit spine
 
-- GitHub App with minimum read permissions.
-- Raw-byte HMAC verification before JSON parsing.
-- Durable webhook journal and delivery-ID deduplication.
-- Fast acknowledgement and asynchronous processing.
-- Immutable snapshots bound to base and head SHA.
-- Reconciliation for missed or out-of-order deliveries.
-- PostgreSQL schema and content-addressed blob storage.
+Status: in progress.
+
+- [ ] GitHub App with minimum read permissions.
+- [x] Raw-byte HMAC verification before JSON parsing.
+- [x] Durable webhook journal and delivery-ID deduplication (local SQLite journal, [ADR 0006](docs/adr/0006-local-delivery-journal.md)).
+- [x] Fast acknowledgement with a transactional work queue.
+- [ ] Asynchronous workers that process queued deliveries.
+- [ ] Immutable snapshots bound to base and head SHA.
+- [ ] Reconciliation for missed or out-of-order deliveries. Out-of-order deliveries are already marked explicitly.
+- [ ] PostgreSQL schema and content-addressed blob storage.
 
 Exit gate: identical authenticated inputs and policy reproduce the same decision identity after a clean rebuild.
 
 ## M2: Deterministic pull-request intelligence
 
-- Complete changed-file collection with truncation detection.
-- Base-branch CODEOWNERS parser and conformance tests.
-- Provider check/status ingestion with revision binding.
-- Explicit linked-work discovery.
-- Documentation policy rules.
-- Supported-language API-surface analyzers.
-- JSON, terminal, Markdown, and GitHub Check projections.
+Status: in progress.
+
+- [x] Complete changed-file collection with truncation detection (fixture-conformant against recorded GitHub responses; live transport arrives with the GitHub App).
+- [ ] Base-branch CODEOWNERS parser and conformance tests.
+- [x] Provider check/status ingestion with revision binding (recorded responses; live transport arrives with the GitHub App).
+- [x] Explicit linked-work discovery (same-repository references; cross-repository references are reported, not fetched).
+- [x] Documentation-change check for API-surface changes against configured documentation paths.
+- [ ] Broader documentation policy rules.
+- [ ] Supported-language API-surface analyzers.
+- [x] JSON, terminal, and Markdown projections.
+- [ ] GitHub Check projection.
 
 Exit gate: no partial provider response can be presented as complete, and no check from the wrong SHA can pass.
 
@@ -85,7 +92,7 @@ Exit gate: models beat deterministic baselines on a representative holdout witho
 
 ## Later provider work
 
-GitLab and Forgejo follow a provider conformance harness after the GitHub audit spine is stable. Their adapter interfaces may land earlier, but support will not be advertised until webhook security, pagination, event ordering, permission failure, and provider-version fixtures pass.
+GitLab and Forgejo follow a provider conformance harness after the GitHub audit spine is stable. Their adapter interfaces may land earlier, but support will not be advertised until webhook security, pagination, event ordering, permission failure, and provider-version fixtures pass. The reader conformance harness exists ([provider conformance](docs/provider-conformance.md)); webhook and event-ordering conformance for other forges does not yet.
 
 ## Explicitly deferred
 

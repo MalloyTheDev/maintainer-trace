@@ -1,0 +1,137 @@
+{
+  "description": "The pull request reports more files than GitHub will ever list, so the file list is partial even though every page was read.",
+  "requirements": [
+    "truncated-or-interrupted-files"
+  ],
+  "request": {
+    "owner": "example",
+    "repo": "renderer",
+    "number": 42,
+    "observedAt": "2026-06-01T12:00:00Z",
+    "perPage": 100
+  },
+  "interactions": [
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 200,
+      "body": {
+        "id": 900042,
+        "number": 42,
+        "state": "open",
+        "title": "Batch Vulkan descriptor updates",
+        "body": "Batches descriptor writes in the Vulkan backend.",
+        "user": {
+          "login": "contributor-a",
+          "id": 501
+        },
+        "html_url": "https://github.invalid/example/renderer/pull/42",
+        "labels": [
+          {
+            "name": "renderer"
+          }
+        ],
+        "head": {
+          "ref": "batch-descriptors",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "1111111111111111111111111111111111111111",
+          "repo": {
+            "id": 9001,
+            "full_name": "example/renderer",
+            "default_branch": "main"
+          }
+        },
+        "changed_files": 3500,
+        "mergeable_state": "clean"
+      }
+    },
+    {
+      "path": "/repos/example/renderer/pulls/42/files?per_page=100&page=1",
+      "status": 200,
+      "body": [
+        {
+          "sha": "5555555555555555555555555555555555555555",
+          "filename": "renderer/vulkan/descriptors.cpp",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 0,
+          "changes": 1,
+          "blob_url": "https://github.invalid/example/renderer/blob/2222222222222222222222222222222222222222/renderer/vulkan/descriptors.cpp"
+        }
+      ]
+    },
+    {
+      "path": "/repos/example/renderer/commits/2222222222222222222222222222222222222222/check-runs?filter=latest&per_page=100&page=1",
+      "status": 200,
+      "body": {
+        "total_count": 0,
+        "check_runs": []
+      }
+    },
+    {
+      "path": "/repos/example/renderer/commits/2222222222222222222222222222222222222222/status?per_page=100&page=1",
+      "status": 200,
+      "body": {
+        "state": "pending",
+        "sha": "2222222222222222222222222222222222222222",
+        "total_count": 0,
+        "statuses": []
+      }
+    },
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 200,
+      "body": {
+        "id": 900042,
+        "number": 42,
+        "state": "open",
+        "title": "Batch Vulkan descriptor updates",
+        "body": "Batches descriptor writes in the Vulkan backend.",
+        "user": {
+          "login": "contributor-a",
+          "id": 501
+        },
+        "html_url": "https://github.invalid/example/renderer/pull/42",
+        "labels": [
+          {
+            "name": "renderer"
+          }
+        ],
+        "head": {
+          "ref": "batch-descriptors",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "1111111111111111111111111111111111111111",
+          "repo": {
+            "id": 9001,
+            "full_name": "example/renderer",
+            "default_branch": "main"
+          }
+        },
+        "changed_files": 3500,
+        "mergeable_state": "clean"
+      }
+    }
+  ],
+  "expect": {
+    "status": "collected",
+    "coverage": {
+      "files": "partial"
+    },
+    "files": [
+      {
+        "path": "renderer/vulkan/descriptors.cpp",
+        "status": "modified",
+        "additions": 1,
+        "deletions": 0
+      }
+    ],
+    "omissions": [
+      "reports 3500 changed files; GitHub lists at most 3000"
+    ]
+  }
+}
