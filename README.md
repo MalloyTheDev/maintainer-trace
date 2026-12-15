@@ -2,7 +2,7 @@
 
 **An open, replayable evidence layer for maintainer attention.**
 
-> Status: pre-alpha research scaffold. The local evidence engine and CLI work. No GitHub App, hosted service, GitLab adapter, or Forgejo adapter has shipped yet.
+> Status: pre-alpha research scaffold. The local evidence engine and CLI work, a local GitHub webhook receiver verifies and journals deliveries, and a GitHub pull-request reader passes recorded-response conformance. No GitHub App, live GitHub API access, hosted service, GitLab adapter, or Forgejo adapter has shipped yet.
 
 MaintainerTrace turns repository facts into an auditable decision trace. It does not decide whether a contribution is "good," generate code, or replace a maintainer. It answers a narrower question:
 
@@ -45,13 +45,17 @@ Implemented now:
 - Deterministic title/path similarity for duplicate candidates.
 - Policy-derived review priority with cited reasons.
 - Trace replay identity and tamper verification.
+- JSON Schema checks for committed fixtures, negative contract fixtures, and generated decision traces.
 - Tests for stale checks, partial coverage, untrusted policy, replay, and tampering.
+- A local GitHub webhook receiver that verifies `X-Hub-Signature-256` over the raw bytes before parsing, deduplicates deliveries, and journals each one with a queued job in SQLite.
+- A GitHub pull-request reader that reports coverage and omissions for files, checks, and linked work, keeps each check's own head SHA, rechecks the revision, and keeps the raw responses. It is fixture-conformant: it passes the [provider conformance harness](docs/provider-conformance.md) over recorded, synthetic responses and has not been verified against live GitHub.
 
 Not implemented yet:
 
-- GitHub webhook ingestion or API reads.
+- A worker that analyzes queued deliveries.
+- A live GitHub API transport, GitHub App authentication, or installation tokens. The GitHub reader runs only against recorded responses today.
 - CODEOWNERS parsing.
-- Durable storage, queues, installation identity, or tenant isolation.
+- PostgreSQL storage, installation identity, or tenant isolation.
 - Issue-template and reproducer analysis.
 - GitLab or Forgejo conformance.
 - Language-specific API compatibility analysis.
@@ -60,7 +64,7 @@ Not implemented yet:
 
 ## Quick start
 
-Requirements: Node.js 24 or newer. The scaffold has no third-party runtime or development dependencies.
+Requirements: Node.js 24 or newer. The only runtime dependency is `@cfworker/json-schema`, which validates the published JSON Schemas. See [schema compatibility](docs/schema-compatibility.md).
 
 ```bash
 git clone https://github.com/MalloyTheDev/maintainer-trace.git
@@ -80,6 +84,15 @@ node src/cli.ts evaluate examples/pr-4821.snapshot.json \
 
 node src/cli.ts verify trace.json
 ```
+
+Receive GitHub webhooks locally (the receiver verifies and journals deliveries; it does not analyze them yet):
+
+```bash
+export MAINTAINER_TRACE_WEBHOOK_SECRET='<the webhook secret configured in GitHub>'
+node src/cli.ts serve-webhooks --journal deliveries.sqlite --port 8787
+```
+
+Point the GitHub webhook at `/webhooks/github` with content type `application/json`, behind TLS. During secret rotation, keep the old secret in `MAINTAINER_TRACE_WEBHOOK_SECRET_PREVIOUS` until GitHub sends with the new one. The journal file holds raw payloads, so treat it as private repository data.
 
 Example terminal report:
 
@@ -126,18 +139,23 @@ flowchart TD
     F --> G["Read-only report"]
 ```
 
-Caption: Target MVP flow. The current scaffold begins at the immutable normalized snapshot and implements the analyzer-to-report path. Evidence basis: GitHub webhook guidance, GitLab webhook guidance, and the project architecture review captured in [architecture.md](docs/architecture.md).
+Caption: Target MVP flow. For GitHub, the current scaffold implements verify-and-journal (B), a reader that builds a revision-bound snapshot from recorded responses (C), and the analyzer-to-report path (D to G). No worker connects the journal to the reader yet, and the reader has no live transport. Evidence basis: GitHub webhook guidance, GitLab webhook guidance, and the project architecture review captured in [architecture.md](docs/architecture.md).
 
 ## Repository map
 
 ```text
 src/                    Evidence engine, domain types, CLI, renderers
+src/ingress/            GitHub webhook signature verification, receiver, SQLite delivery journal
+src/providers/          Provider reader interface, GitHub reader, conformance harness
 test/                   Node test-runner suites
+test/support/           Shared helpers for cassettes and signed webhook deliveries
+test/fixtures/github/   Recorded GitHub responses for provider conformance
+test/fixtures/webhooks/ Synthetic GitHub webhook payloads
 examples/               Synthetic snapshot and trusted policy
 schemas/                Versioned interoperability contracts
-docs/                   Architecture, evidence, security, research, ADRs
-.github/                 Contribution templates and pinned CI workflows
-scripts/                 Dependency-free repository checks
+docs/                   Architecture, evidence, security, research, ADRs, schema compatibility, provider conformance
+.github/                Contribution templates and pinned CI workflows
+scripts/                Formatting, schema, and test checks
 ```
 
 ## Design boundaries
@@ -154,6 +172,8 @@ scripts/                 Dependency-free repository checks
 
 - [Architecture](docs/architecture.md)
 - [Evidence and claim model](docs/evidence-model.md)
+- [Schema compatibility](docs/schema-compatibility.md)
+- [Provider conformance](docs/provider-conformance.md)
 - [Threat model](docs/threat-model.md)
 - [Roadmap](ROADMAP.md)
 - [Research landscape](docs/research/landscape-2026-09-02.md)

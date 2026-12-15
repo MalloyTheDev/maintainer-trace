@@ -6,11 +6,15 @@ import { evaluate, verifyDecisionTrace } from "./engine.ts";
 import type { ChangeSnapshot, DecisionTrace, MaintainerPolicy } from "./model.ts";
 import { renderMarkdown, renderTerminal } from "./render.ts";
 
+const SECRET_ENV = "MAINTAINER_TRACE_WEBHOOK_SECRET";
+const PREVIOUS_SECRET_ENV = "MAINTAINER_TRACE_WEBHOOK_SECRET_PREVIOUS";
+
 const HELP = `MaintainerTrace
 
 Usage:
   maintainer-trace evaluate <snapshot.json> [options]
   maintainer-trace verify <trace.json>
+  maintainer-trace serve-webhooks --journal <path> [--host <host>] [--port <port>]
 
 Options:
   --policy <path>         Policy JSON (required for evaluate)
@@ -19,6 +23,14 @@ Options:
   --output <path>         Write output to a file instead of stdout
   --evaluated-at <ISO>    Fixed run timestamp for reproducible fixtures
   --help                  Show this help
+
+serve-webhooks:
+  Receives GitHub webhooks at POST /webhooks/github, verifies
+  X-Hub-Signature-256 before parsing, and journals each delivery with a
+  queued job in the SQLite file given by --journal. It never calls GitHub.
+  --host defaults to 127.0.0.1 and --port to 8787. Put the webhook secret in
+  ${SECRET_ENV}. During rotation, put the old one in
+  ${PREVIOUS_SECRET_ENV}. Serve it behind TLS.
 `;
 
 interface ParsedArgs {
@@ -77,8 +89,41 @@ async function emit(value: string, output?: string): Promise<void> {
   }
 }
 
+async function serveWebhooks(argv: string[]): Promise<void> {
+  // Loaded on demand so evaluate and verify never open the SQLite module.
+  const [{ GitHubWebhookIngress }, { SqliteDeliveryJournal }, server] = await Promise.all([
+    import("./ingress/github-webhook.ts"),
+    import("./ingress/journal.ts"),
+    import("./ingress/server.ts"),
+  ]);
+  const { parseServeArgs, startWebhookServer, webhookSecretsFromEnv } = server;
+  if (server.SECRET_ENV !== SECRET_ENV || server.PREVIOUS_SECRET_ENV !== PREVIOUS_SECRET_ENV) {
+    throw new Error("Webhook secret environment names are out of sync");
+  }
+  const options = parseServeArgs(argv);
+  const secrets = webhookSecretsFromEnv(process.env);
+  const journal = new SqliteDeliveryJournal(resolve(options.journal));
+  const ingress = new GitHubWebhookIngress({
+    secrets,
+    journal,
+    logger: (event) => process.stderr.write(`${JSON.stringify(event)}\n`),
+  });
+  const running = await startWebhookServer({ ingress, host: options.host, port: options.port });
+  process.stderr.write(`maintainer-trace: receiving GitHub webhooks at ${running.url}\n`);
+  const stop = (): void => {
+    running.close().finally(() => journal.close());
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+}
+
 async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (argv[0] === "serve-webhooks" && !argv.includes("--help") && !argv.includes("-h")) {
+    await serveWebhooks(argv.slice(1));
+    return;
+  }
+  const args = parseArgs(argv);
   if (args.command === "help") {
     process.stdout.write(HELP);
     return;

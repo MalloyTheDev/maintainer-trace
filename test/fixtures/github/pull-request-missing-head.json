@@ -1,0 +1,57 @@
+{
+  "description": "A pull request without a head SHA cannot be bound to a revision.",
+  "requirements": [
+    "provider-unavailable"
+  ],
+  "request": {
+    "owner": "example",
+    "repo": "renderer",
+    "number": 42,
+    "observedAt": "2026-06-01T12:00:00Z",
+    "perPage": 100
+  },
+  "interactions": [
+    {
+      "path": "/repos/example/renderer/pulls/42",
+      "status": 200,
+      "body": {
+        "id": 900042,
+        "number": 42,
+        "state": "open",
+        "title": "Batch Vulkan descriptor updates",
+        "body": "Batches descriptor writes in the Vulkan backend.",
+        "user": {
+          "login": "contributor-a",
+          "id": 501
+        },
+        "html_url": "https://github.invalid/example/renderer/pull/42",
+        "labels": [
+          {
+            "name": "renderer"
+          }
+        ],
+        "head": {
+          "ref": "batch-descriptors"
+        },
+        "base": {
+          "ref": "main",
+          "sha": "1111111111111111111111111111111111111111",
+          "repo": {
+            "id": 9001,
+            "full_name": "example/renderer",
+            "default_branch": "main"
+          }
+        },
+        "changed_files": 0,
+        "mergeable_state": "clean"
+      }
+    }
+  ],
+  "expect": {
+    "status": "unavailable",
+    "reason": "malformed_response",
+    "omissions": [
+      "required identity and revision fields"
+    ]
+  }
+}

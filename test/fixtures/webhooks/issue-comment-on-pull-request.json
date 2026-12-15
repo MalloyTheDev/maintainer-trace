@@ -1,0 +1,21 @@
+{
+  "action": "created",
+  "issue": {
+    "id": 5100042,
+    "number": 42,
+    "title": "Fix Vulkan renderer fallback regression",
+    "updated_at": "2026-12-01T10:10:00Z",
+    "pull_request": { "url": "https://api.github.invalid/repos/example/renderer/pulls/42" }
+  },
+  "comment": {
+    "id": 880001,
+    "body": "PRIVATE-PAYLOAD-SENTINEL: synthetic comment."
+  },
+  "repository": {
+    "id": 9001,
+    "full_name": "example/renderer",
+    "private": true
+  },
+  "installation": { "id": 77 },
+  "sender": { "login": "example-maintainer" }
+}
