@@ -14,6 +14,8 @@ export interface ProviderCollection<T> {
   items: ProviderItem<T>[];
   coverage: CoverageState;
   omissions: string[];
+  /** Why parts could not be read, so a caller can tell an outage from a permanent gap. */
+  failures: ProviderFailure[];
 }
 
 export interface ProviderResponse {
@@ -42,6 +44,8 @@ export type ProviderFailure =
   | "rate_limited"
   | "not_found_or_no_access"
   | "provider_error"
+  /** An answer that repeating the same request would not change, such as 422 or an unfollowed redirect. */
+  | "request_refused"
   | "malformed_response";
 
 export interface ChangeRequestLocator {
@@ -64,6 +68,8 @@ export interface RevisionCheck {
   finalBaseSha: string | null;
   /** True when re-read and unchanged, false when it moved, null when it could not be re-read. */
   stable: boolean | null;
+  /** Why the re-read failed. Set only when `stable` is null. */
+  failure?: ProviderFailure;
 }
 
 export type ProviderCollectionResult =

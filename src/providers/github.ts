@@ -34,7 +34,8 @@ export const GITHUB_FILE_LIST_LIMIT = 3000;
 export const MAX_RELATED_REFERENCES = 20;
 
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
-const NAME = /^[A-Za-z0-9_.-]{1,100}$/;
+/** An owner or repository name GitHub could have issued. "." and ".." would change the request path. */
+export const GITHUB_NAME = /^(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 const PLATFORM_SUFFIX = /^(.+?) \(([^()]+)\)$/;
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -97,7 +98,7 @@ export function classifyFailure(response: ProviderResponse, body: unknown): Prov
   if (response.status === 403 && message.includes("suspended")) return "installation_suspended";
   if (response.status === 403) return "permission_denied";
   if (response.status === 404 || response.status === 410) return "not_found_or_no_access";
-  return "provider_error";
+  return response.status >= 500 || response.status === 408 ? "provider_error" : "request_refused";
 }
 
 /**
@@ -207,7 +208,7 @@ interface FetchFailure {
 }
 
 /** Reads GitHub through a transport, storing every response byte for byte. */
-class GitHubReader {
+export class GitHubReader {
   readonly #transport: GitHubTransport;
   readonly #store: PayloadStore;
 
@@ -265,7 +266,7 @@ function failureText(failure: FetchFailure): string {
  * page-numbered. Do not reuse this for cursor-paginated endpoints, whose next
  * link carries a cursor that this function would discard.
  */
-function nextPage(response: ProviderResponse, current: number): number | "malformed" | undefined {
+export function nextPage(response: ProviderResponse, current: number): number | "malformed" | undefined {
   const link = header(response, "link");
   if (!link) return undefined;
   for (const part of link.split(",")) {
@@ -296,7 +297,7 @@ interface PagedResult {
   pages: { fetched: FetchedJson; entries: unknown[] }[];
   coverage: CoverageState;
   omissions: string[];
-  failure?: FetchFailure;
+  failure?: ProviderFailure;
 }
 
 async function collectPages(
@@ -316,7 +317,7 @@ async function collectPages(
         pages,
         coverage: page === 1 ? "unknown" : "partial",
         omissions: [omission],
-        failure: fetched,
+        failure: fetched.reason,
       };
     }
     const entries = visitor.items(fetched.body);
@@ -325,6 +326,7 @@ async function collectPages(
         pages,
         coverage: page === 1 ? "unknown" : "partial",
         omissions: [`${label}: page ${page} had an unexpected shape`],
+        failure: "malformed_response",
       };
     }
     pages.push({ fetched, entries });
@@ -334,6 +336,7 @@ async function collectPages(
         pages,
         coverage: "partial",
         omissions: [`${label}: page ${page} had an unusable Link header; later pages were not read`],
+        failure: "malformed_response",
       };
     }
     if (next === undefined) {
@@ -411,7 +414,7 @@ async function collectFiles(
       coverage = "partial";
     }
   }
-  return { items, coverage, omissions };
+  return { items, coverage, omissions, failures: result.failure === undefined ? [] : [result.failure] };
 }
 
 function checkRecord(
@@ -530,7 +533,8 @@ async function collectChecks(
   // Records bound to the evaluated head come first, so a stale record with the
   // same name can never be chosen ahead of a current one.
   items.sort((left, right) => Number(left.value.headSha !== headSha) - Number(right.value.headSha !== headSha));
-  return { items, coverage: worse(runCoverage, statusCoverage), omissions };
+  const failures = [runs.failure, statuses.failure].filter((failure) => failure !== undefined);
+  return { items, coverage: worse(runCoverage, statusCoverage), omissions, failures };
 }
 
 async function collectRelated(
@@ -540,6 +544,7 @@ async function collectRelated(
 ): Promise<ProviderCollection<RelatedChange>> {
   const items: ProviderItem<RelatedChange>[] = [];
   const omissions: string[] = [];
+  const failures: ProviderFailure[] = [];
   let coverage: CoverageState = "complete";
   const sameRepository = (reference: IssueReference): boolean =>
     reference.owner === undefined
@@ -570,6 +575,7 @@ async function collectRelated(
     const fetched = await reader.get(`/repos/${locator.owner}/${locator.repo}/issues/${reference.number}`);
     if (!fetched.ok) {
       omissions.push(`relatedChanges: #${reference.number} could not be read, ${failureText(fetched)}`);
+      failures.push(fetched.reason);
       coverage = "partial";
       continue;
     }
@@ -598,7 +604,7 @@ async function collectRelated(
       payload: reader.ref(fetched),
     });
   }
-  return { items, coverage, omissions };
+  return { items, coverage, omissions, failures };
 }
 
 interface PullRequestFacts {
@@ -677,7 +683,7 @@ export async function collectGitHubPullRequest(
   locator: PullRequestLocator,
   options: CollectOptions,
 ): Promise<GitHubCollectionResult> {
-  if (!NAME.test(locator.owner) || !NAME.test(locator.repo)) {
+  if (!GITHUB_NAME.test(locator.owner) || !GITHUB_NAME.test(locator.repo)) {
     throw new Error("Owner and repository must be GitHub names");
   }
   if (!Number.isSafeInteger(locator.number) || locator.number < 1) {
@@ -731,6 +737,7 @@ export async function collectGitHubPullRequest(
   const after = second.ok ? pullRequestFacts(second.body, locator) : undefined;
   if (!second.ok || !after) {
     revisionOmissions.push("revision: the pull request could not be re-read to confirm its head and base did not move");
+    revision.failure = second.ok ? "malformed_response" : second.reason;
     if (files.coverage === "complete") files.coverage = "partial";
     if (checks.coverage === "complete") checks.coverage = "partial";
   } else {

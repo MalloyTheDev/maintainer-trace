@@ -1,8 +1,15 @@
 import { DatabaseSync } from "node:sqlite";
+import type { ChangeSnapshot, DecisionTrace, MaintainerPolicy } from "../model.ts";
 
 export type DeliveryOrdering = "in_order" | "out_of_order" | "unordered";
 
 export type JobState = "queued" | "claimed" | "done" | "failed";
+
+/** Why a subject is read again without a delivery job of its own. */
+export type ReconciliationReason = "out_of_order" | "identical_body" | "missed_update" | "incomplete_read";
+
+/** How long a claim lasts before another worker may take the job. */
+export const DEFAULT_LEASE_MS = 5 * 60 * 1000;
 
 /** Delivery metadata that is safe to store, log, and hand to a worker. */
 export interface DeliveryRecord {
@@ -35,10 +42,87 @@ export interface DeliveryReference {
   ordering: DeliveryOrdering;
 }
 
-export interface ClaimedJob {
+/**
+ * Identifies one attempt at one job. `attempts` is the fencing token: it grows
+ * with every claim, so a worker whose lease ran out cannot finish a job that
+ * another worker has claimed since.
+ */
+export interface JobClaim {
   jobId: number;
   attempts: number;
+}
+
+export interface ClaimedJob extends JobClaim {
+  kind: "delivery" | "reconciliation";
+  /** Set for reconciliation jobs only. */
+  reason: ReconciliationReason | null;
+  /** What the job is about. A missed update names its repository's latest delivery, not its own. */
+  subjectKey: string | null;
+  claimedAt: string;
+  leaseExpiresAt: string;
   delivery: DeliveryReference;
+}
+
+/** Raised when a worker reports on a job it no longer holds. */
+export class LeaseLostError extends Error {
+  constructor(jobId: number) {
+    super(`Job ${jobId} is not claimed by this attempt`);
+    this.name = "LeaseLostError";
+  }
+}
+
+export interface JobStatus {
+  jobId: number;
+  kind: ClaimedJob["kind"];
+  reason: ReconciliationReason | null;
+  state: JobState;
+  attempts: number;
+  subjectKey: string | null;
+  availableAt: string;
+  claimedAt: string | null;
+  leaseExpiresAt: string | null;
+  /** A fixed reason code from the last failure, expiry, or skip. Never payload text. */
+  lastReason: string | null;
+}
+
+export type AnalysisOutcome = "evaluated" | "policy_not_found" | "policy_invalid";
+
+/** One read of a subject and, when a trusted policy was found, its decision trace. */
+export interface NewAnalysis {
+  outcome: AnalysisOutcome;
+  /** When the read started, by this machine's clock. */
+  observedAt: string;
+  /**
+   * The provider's `updated_at` for the state that was read, or null when the
+   * read was not good enough to count as current.
+   */
+  subjectUpdatedAt: string | null;
+  snapshot: ChangeSnapshot;
+  policy: MaintainerPolicy | null;
+  trace: DecisionTrace | null;
+  /** Why the policy could not be used. Names schema paths, never file content. */
+  policyProblem: string | null;
+}
+
+export interface StoredAnalysis extends NewAnalysis {
+  analysisId: number;
+  jobId: number;
+  installationId: string;
+  repositoryId: string;
+  subjectKey: string;
+}
+
+export type JobResult =
+  | { kind: "analyzed"; analysis: NewAnalysis }
+  | { kind: "ignored"; reason: string };
+
+export interface StaleSubject {
+  installationId: string;
+  repositoryId: string;
+  subjectKey: string;
+  /** Any stored delivery of the repository; it tells the worker the repository's name. */
+  deliveryKey: string;
+  providerUpdatedAt: string;
 }
 
 export interface StoredDelivery extends DeliveryRecord {
@@ -63,28 +147,69 @@ export interface DeliveryJournal {
   record(delivery: NewDelivery): JournalOutcome;
   get(deliveryKey: string): StoredDelivery | undefined;
   payload(bodyDigest: string): Uint8Array | undefined;
-  claimNextJob(now: string): ClaimedJob | undefined;
-  completeJob(jobId: number, now: string): void;
-  failJob(jobId: number, now: string, options: { retry: boolean }): void;
+  claimNextJob(now: string, options?: { leaseMs?: number }): ClaimedJob | undefined;
+  /**
+   * Returns expired claims to the queue, or fails them once `maxAttempts` is
+   * used up. A job whose previous attempt failed for another reason is then
+   * exhausted, so one crash does not lose it. Two expiries in a row are final,
+   * because the job itself may be what stops its workers.
+   */
+  releaseExpiredClaims(now: string, options: { maxAttempts: number }): { requeued: number; failed: number };
+  /**
+   * Finishes a job and stores its analysis in the same transaction. When a
+   * delivery's read does not count as current (`subjectUpdatedAt` is null), it
+   * also queues one `incomplete_read` job, unless the pull request has another
+   * open job.
+   */
+  completeJob(claim: JobClaim, now: string, result: JobResult): void;
+  /**
+   * Requeues the job for `retryAt`, or fails it when `retryAt` is null. A job
+   * that failed only because it ran out of attempts is `exhausted`, and
+   * `reviveExhaustedJobs` can bring it back.
+   */
+  failJob(claim: JobClaim, now: string, options: { reason: string; retryAt: string | null; exhausted?: boolean }): void;
+  job(jobId: number): JobStatus | undefined;
+  /**
+   * Gives one more attempt to the newest exhausted job of each pull request
+   * that was not fully read since the job was queued and has no open job. An outage
+   * that outlasts every retry therefore delays an update but does not lose it.
+   */
+  reviveExhaustedJobs(now: string): number;
+  /**
+   * Queues one job for each pull request that has an out-of-order delivery or a
+   * byte-identical twin newer than its latest analysis.
+   */
+  enqueueSignalReconciliations(now: string): number;
+  /** Queues a job when the provider reports a newer update than the latest analysis read. */
+  enqueueStaleSubject(subject: StaleSubject, now: string): boolean;
+  /** The most recent delivery of every repository that has sent one. */
+  latestDeliveries(): DeliveryReference[];
+  /** Newest observation first. The first entry is the current analysis. */
+  analyses(installationId: string, subjectKey: string): StoredAnalysis[];
   replays(deliveryKey: string): { deliveryId: string; receivedAt: string }[];
   close(): void;
 }
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
-const SCHEMA = `
+/** How long opening a journal keeps trying while another process creates it. */
+const OPEN_TIMEOUT_MS = 5000;
+
+const META_SCHEMA = `
 CREATE TABLE IF NOT EXISTS journal_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 ) STRICT;
+`;
 
-CREATE TABLE IF NOT EXISTS payloads (
+const DELIVERY_SCHEMA = `
+CREATE TABLE payloads (
   digest TEXT PRIMARY KEY,
   body BLOB NOT NULL,
   bytes INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE IF NOT EXISTS deliveries (
+CREATE TABLE deliveries (
   delivery_key TEXT PRIMARY KEY,
   provider TEXT NOT NULL,
   installation_id TEXT NOT NULL,
@@ -105,7 +230,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
   UNIQUE (provider, installation_id, repository_id, body_digest)
 ) STRICT;
 
-CREATE TABLE IF NOT EXISTS delivery_replays (
+CREATE TABLE delivery_replays (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   original_delivery_key TEXT NOT NULL REFERENCES deliveries(delivery_key),
   delivery_id TEXT NOT NULL,
@@ -113,22 +238,85 @@ CREATE TABLE IF NOT EXISTS delivery_replays (
   received_at TEXT NOT NULL
 ) STRICT;
 
-CREATE TABLE IF NOT EXISTS subject_watermarks (
+CREATE TABLE subject_watermarks (
   subject_key TEXT PRIMARY KEY,
   updated_at TEXT NOT NULL,
   delivery_key TEXT NOT NULL REFERENCES deliveries(delivery_key)
 ) STRICT;
+`;
 
-CREATE TABLE IF NOT EXISTS jobs (
+const JOBS_TABLE = `
+CREATE TABLE jobs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  delivery_key TEXT NOT NULL UNIQUE REFERENCES deliveries(delivery_key),
+  kind TEXT NOT NULL CHECK (kind IN ('delivery', 'reconciliation')),
+  reason TEXT CHECK (reason IN ('out_of_order', 'identical_body', 'missed_update', 'incomplete_read')),
+  dedupe_key TEXT NOT NULL UNIQUE,
+  delivery_key TEXT NOT NULL REFERENCES deliveries(delivery_key),
+  installation_id TEXT NOT NULL,
+  repository_id TEXT NOT NULL,
+  subject_key TEXT,
   state TEXT NOT NULL CHECK (state IN ('queued', 'claimed', 'done', 'failed')),
   attempts INTEGER NOT NULL DEFAULT 0,
   enqueued_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  available_at TEXT NOT NULL,
+  claimed_at TEXT,
+  lease_expires_at TEXT,
+  last_reason TEXT,
+  exhausted INTEGER NOT NULL DEFAULT 0 CHECK (exhausted IN (0, 1)),
+  CHECK (exhausted = 0 OR state = 'failed'),
+  CHECK ((kind = 'reconciliation') = (reason IS NOT NULL)),
+  CHECK (kind = 'delivery' OR subject_key IS NOT NULL),
+  CHECK ((state = 'claimed') = (claimed_at IS NOT NULL AND lease_expires_at IS NOT NULL))
+) STRICT;
+`;
+
+const WORK_SCHEMA = `
+CREATE INDEX jobs_by_state ON jobs (state, available_at, id);
+CREATE INDEX jobs_by_subject ON jobs (installation_id, subject_key, state);
+CREATE INDEX jobs_exhausted ON jobs (installation_id, subject_key) WHERE exhausted = 1;
+CREATE UNIQUE INDEX one_job_per_delivery ON jobs (delivery_key) WHERE kind = 'delivery';
+CREATE INDEX deliveries_out_of_order ON deliveries (first_received_at) WHERE ordering = 'out_of_order';
+
+CREATE TABLE analyses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id INTEGER NOT NULL UNIQUE REFERENCES jobs(id),
+  installation_id TEXT NOT NULL,
+  repository_id TEXT NOT NULL,
+  subject_key TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('evaluated', 'policy_not_found', 'policy_invalid')),
+  observed_at TEXT NOT NULL,
+  subject_updated_at TEXT,
+  snapshot TEXT NOT NULL,
+  policy TEXT,
+  trace TEXT,
+  policy_problem TEXT,
+  CHECK ((outcome = 'evaluated') = (policy IS NOT NULL AND trace IS NOT NULL))
 ) STRICT;
 
-CREATE INDEX IF NOT EXISTS jobs_by_state ON jobs (state, id);
+CREATE INDEX analyses_by_subject ON analyses (installation_id, subject_key, observed_at);
+`;
+
+/**
+ * Version 1 had no leases, reconciliation jobs, or analyses. Its claimed jobs
+ * go back to the queue: no version 1 worker shipped, so none is running.
+ */
+const MIGRATE_1_TO_2 = `
+DROP INDEX jobs_by_state;
+ALTER TABLE jobs RENAME TO jobs_v1;
+${JOBS_TABLE}
+INSERT INTO jobs (
+  id, kind, dedupe_key, delivery_key, installation_id, repository_id, subject_key,
+  state, attempts, enqueued_at, updated_at, available_at
+)
+SELECT
+  jobs_v1.id, 'delivery', 'delivery:' || jobs_v1.delivery_key, jobs_v1.delivery_key,
+  deliveries.installation_id, deliveries.repository_id, deliveries.subject_key,
+  CASE jobs_v1.state WHEN 'claimed' THEN 'queued' ELSE jobs_v1.state END,
+  jobs_v1.attempts, jobs_v1.enqueued_at, jobs_v1.updated_at, jobs_v1.enqueued_at
+FROM jobs_v1 JOIN deliveries ON deliveries.delivery_key = jobs_v1.delivery_key;
+DROP TABLE jobs_v1;
+${WORK_SCHEMA}
 `;
 
 export function deliveryKey(
@@ -181,6 +369,74 @@ function toStored(row: DeliveryRow): StoredDelivery {
   };
 }
 
+interface JobRow {
+  id: number;
+  kind: string;
+  reason: string | null;
+  state: string;
+  attempts: number;
+  subject_key: string | null;
+  available_at: string;
+  claimed_at: string | null;
+  lease_expires_at: string | null;
+  last_reason: string | null;
+}
+
+interface AnalysisRow {
+  id: number;
+  job_id: number;
+  installation_id: string;
+  repository_id: string;
+  subject_key: string;
+  outcome: string;
+  observed_at: string;
+  subject_updated_at: string | null;
+  snapshot: string;
+  policy: string | null;
+  trace: string | null;
+  policy_problem: string | null;
+}
+
+interface SignalRow {
+  installation_id: string;
+  repository_id: string;
+  subject_key: string;
+  delivery_key: string;
+  reason: string;
+  marker: string;
+}
+
+function toReference(row: DeliveryRow): DeliveryReference {
+  return {
+    deliveryKey: row.delivery_key,
+    provider: "github",
+    installationId: row.installation_id,
+    repositoryId: row.repository_id,
+    deliveryId: row.delivery_id,
+    event: row.event,
+    action: row.action,
+    bodyDigest: row.body_digest,
+    ordering: row.ordering as DeliveryOrdering,
+  };
+}
+
+/** Stored times are compared as text, so they must all share one format. */
+function instant(value: string): string {
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) throw new Error("Journal times must be valid timestamps");
+  return new Date(parsed).toISOString();
+}
+
+function sleepSync(milliseconds: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+function isBusy(error: unknown): boolean {
+  const code = (error as { errcode?: unknown } | null)?.errcode;
+  // The low byte is the primary result code; 5 is SQLITE_BUSY.
+  return typeof code === "number" && (code & 0xff) === 5;
+}
+
 /**
  * A durable delivery journal and work queue on the SQLite engine built into
  * Node.js. Every acceptance writes the raw body, the delivery record, the
@@ -189,6 +445,10 @@ function toStored(row: DeliveryRow): StoredDelivery {
  * delivery. Uniqueness constraints, not application checks alone, prevent a
  * second job for the same delivery.
  *
+ * Workers hold a job through a lease. A job and its analysis are finished in
+ * one transaction that also checks the claim, so a crash or a lost lease never
+ * leaves half a result.
+ *
  * Pass ":memory:" for tests. Any other value is a file path.
  */
 export class SqliteDeliveryJournal implements DeliveryJournal {
@@ -196,22 +456,56 @@ export class SqliteDeliveryJournal implements DeliveryJournal {
 
   constructor(location: string) {
     this.#db = new DatabaseSync(location);
-    this.#db.exec("PRAGMA foreign_keys = ON;");
-    this.#db.exec("PRAGMA busy_timeout = 5000;");
-    if (location !== ":memory:") {
-      this.#db.exec("PRAGMA journal_mode = WAL;");
-      this.#db.exec("PRAGMA synchronous = FULL;");
+    try {
+      this.#db.exec("PRAGMA foreign_keys = ON;");
+      this.#db.exec(`PRAGMA busy_timeout = ${OPEN_TIMEOUT_MS};`);
+      if (location !== ":memory:") {
+        this.#enableWal();
+        this.#db.exec("PRAGMA synchronous = FULL;");
+      }
+      this.#transaction(() => this.#prepareSchema());
+    } catch (error) {
+      this.#db.close();
+      throw error;
     }
-    this.#db.exec(SCHEMA);
+  }
+
+  /**
+   * SQLite reports a busy database at once, without the busy timeout, when two
+   * processes switch a new file to WAL together. The receiver and a worker can
+   * both start on a new file, so the switch is retried here.
+   */
+  #enableWal(): void {
+    const deadline = Date.now() + OPEN_TIMEOUT_MS;
+    for (;;) {
+      try {
+        this.#db.exec("PRAGMA journal_mode = WAL;");
+        return;
+      } catch (error) {
+        if (!isBusy(error) || Date.now() >= deadline) throw error;
+        sleepSync(20);
+      }
+    }
+  }
+
+  #prepareSchema(): void {
+    this.#db.exec(META_SCHEMA);
     const version = this.#db
       .prepare("SELECT value FROM journal_meta WHERE key = 'schema_version'")
       .get() as { value: string } | undefined;
     if (version === undefined) {
+      this.#db.exec(DELIVERY_SCHEMA);
+      this.#db.exec(JOBS_TABLE);
+      this.#db.exec(WORK_SCHEMA);
       this.#db
         .prepare("INSERT INTO journal_meta (key, value) VALUES ('schema_version', ?)")
         .run(String(SCHEMA_VERSION));
+    } else if (version.value === "1") {
+      this.#db.exec(MIGRATE_1_TO_2);
+      this.#db
+        .prepare("UPDATE journal_meta SET value = ? WHERE key = 'schema_version'")
+        .run(String(SCHEMA_VERSION));
     } else if (version.value !== String(SCHEMA_VERSION)) {
-      this.#db.close();
       throw new Error(`Unsupported delivery journal schema version: ${version.value}`);
     }
   }
@@ -229,7 +523,8 @@ export class SqliteDeliveryJournal implements DeliveryJournal {
   }
 
   record(delivery: NewDelivery): JournalOutcome {
-    const { record, body } = delivery;
+    const { body } = delivery;
+    const record = { ...delivery.record, receivedAt: instant(delivery.record.receivedAt) };
     const key = deliveryKey(record.installationId, record.repositoryId, record.deliveryId);
 
     return this.#transaction((): JournalOutcome => {
@@ -319,9 +614,20 @@ export class SqliteDeliveryJournal implements DeliveryJournal {
       let jobId: number | null = null;
       if (delivery.enqueue) {
         const result = this.#db
-          .prepare(`INSERT INTO jobs (delivery_key, state, attempts, enqueued_at, updated_at)
-            VALUES (?, 'queued', 0, ?, ?)`)
-          .run(key, record.receivedAt, record.receivedAt);
+          .prepare(`INSERT INTO jobs (
+              kind, dedupe_key, delivery_key, installation_id, repository_id, subject_key,
+              state, enqueued_at, updated_at, available_at
+            ) VALUES ('delivery', ?, ?, ?, ?, ?, 'queued', ?, ?, ?)`)
+          .run(
+            `delivery:${key}`,
+            key,
+            record.installationId,
+            record.repositoryId,
+            record.subjectKey,
+            record.receivedAt,
+            record.receivedAt,
+            record.receivedAt,
+          );
         jobId = Number(result.lastInsertRowid);
       }
 
@@ -332,7 +638,8 @@ export class SqliteDeliveryJournal implements DeliveryJournal {
   get(key: string): StoredDelivery | undefined {
     const row = this.#db
       .prepare(`SELECT deliveries.*, jobs.state AS job_state
-        FROM deliveries LEFT JOIN jobs ON jobs.delivery_key = deliveries.delivery_key
+        FROM deliveries LEFT JOIN jobs
+          ON jobs.delivery_key = deliveries.delivery_key AND jobs.kind = 'delivery'
         WHERE deliveries.delivery_key = ?`)
       .get(key) as DeliveryRow | undefined;
     return row === undefined ? undefined : toStored(row);
@@ -345,53 +652,309 @@ export class SqliteDeliveryJournal implements DeliveryJournal {
     return row === undefined ? undefined : new Uint8Array(row.body);
   }
 
-  claimNextJob(now: string): ClaimedJob | undefined {
+  claimNextJob(now: string, options: { leaseMs?: number } = {}): ClaimedJob | undefined {
+    const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
+    if (!Number.isSafeInteger(leaseMs) || leaseMs < 1) throw new Error("leaseMs must be a positive integer");
+    const claimedAt = instant(now);
+    const leaseExpiresAt = new Date(Date.parse(claimedAt) + leaseMs).toISOString();
     return this.#transaction(() => {
       const row = this.#db
-        .prepare(`SELECT jobs.id AS job_id, jobs.attempts AS job_attempts, deliveries.*
+        .prepare(`SELECT jobs.id AS job_id, jobs.attempts AS job_attempts, jobs.kind AS job_kind,
+            jobs.reason AS job_reason, jobs.subject_key AS job_subject_key, deliveries.*
           FROM jobs JOIN deliveries ON deliveries.delivery_key = jobs.delivery_key
-          WHERE jobs.state = 'queued'
+          WHERE jobs.state = 'queued' AND jobs.available_at <= ?
           ORDER BY jobs.id
           LIMIT 1`)
-        .get() as (DeliveryRow & { job_id: number; job_attempts: number }) | undefined;
+        .get(claimedAt) as
+        | (DeliveryRow & {
+          job_id: number;
+          job_attempts: number;
+          job_kind: string;
+          job_reason: string | null;
+          job_subject_key: string | null;
+        })
+        | undefined;
       if (row === undefined) return undefined;
       this.#db
-        .prepare(`UPDATE jobs SET state = 'claimed', attempts = attempts + 1, updated_at = ?
-          WHERE id = ? AND state = 'queued'`)
-        .run(now, row.job_id);
+        .prepare(`UPDATE jobs
+          SET state = 'claimed', attempts = attempts + 1, updated_at = ?, claimed_at = ?, lease_expires_at = ?
+          WHERE id = ?`)
+        .run(claimedAt, claimedAt, leaseExpiresAt, row.job_id);
       return {
         jobId: row.job_id,
         attempts: row.job_attempts + 1,
-        delivery: {
-          deliveryKey: row.delivery_key,
-          provider: "github",
-          installationId: row.installation_id,
-          repositoryId: row.repository_id,
-          deliveryId: row.delivery_id,
-          event: row.event,
-          action: row.action,
-          bodyDigest: row.body_digest,
-          ordering: row.ordering as DeliveryOrdering,
-        },
+        kind: row.job_kind as ClaimedJob["kind"],
+        reason: row.job_reason as ReconciliationReason | null,
+        subjectKey: row.job_subject_key,
+        claimedAt,
+        leaseExpiresAt,
+        delivery: toReference(row),
       };
     });
   }
 
-  #transitionClaimed(jobId: number, state: JobState, now: string): void {
+  releaseExpiredClaims(now: string, options: { maxAttempts: number }): { requeued: number; failed: number } {
+    const at = instant(now);
+    return this.#transaction(() => {
+      const failed = this.#db
+        .prepare(`UPDATE jobs
+          SET state = 'failed', updated_at = ?, claimed_at = NULL, lease_expires_at = NULL,
+            exhausted = (last_reason IS NOT NULL AND last_reason <> 'lease_expired'), last_reason = 'lease_expired'
+          WHERE state = 'claimed' AND lease_expires_at <= ? AND attempts >= ?`)
+        .run(at, at, options.maxAttempts);
+      const requeued = this.#db
+        .prepare(`UPDATE jobs
+          SET state = 'queued', updated_at = ?, available_at = ?, claimed_at = NULL, lease_expires_at = NULL,
+            last_reason = 'lease_expired'
+          WHERE state = 'claimed' AND lease_expires_at <= ?`)
+        .run(at, at, at);
+      return { requeued: Number(requeued.changes), failed: Number(failed.changes) };
+    });
+  }
+
+  #finishClaim(claim: JobClaim, now: string, state: JobState, reason: string | null, availableAt: string): void {
     const result = this.#db
-      .prepare("UPDATE jobs SET state = ?, updated_at = ? WHERE id = ? AND state = 'claimed'")
-      .run(state, now, jobId);
-    if (Number(result.changes) !== 1) {
-      throw new Error(`Job ${jobId} is not claimed`);
-    }
+      .prepare(`UPDATE jobs
+        SET state = ?, updated_at = ?, available_at = ?, claimed_at = NULL, lease_expires_at = NULL, last_reason = ?
+        WHERE id = ? AND state = 'claimed' AND attempts = ?`)
+      .run(state, now, availableAt, reason, claim.jobId, claim.attempts);
+    if (Number(result.changes) !== 1) throw new LeaseLostError(claim.jobId);
   }
 
-  completeJob(jobId: number, now: string): void {
-    this.#transitionClaimed(jobId, "done", now);
+  completeJob(claim: JobClaim, now: string, result: JobResult): void {
+    const at = instant(now);
+    this.#transaction(() => {
+      this.#finishClaim(claim, at, "done", result.kind === "ignored" ? result.reason : null, at);
+      if (result.kind === "ignored") return;
+      const { analysis } = result;
+      const stored = this.#db
+        .prepare(`INSERT INTO analyses (
+            job_id, installation_id, repository_id, subject_key, outcome, observed_at,
+            subject_updated_at, snapshot, policy, trace, policy_problem
+          )
+          SELECT id, installation_id, repository_id, subject_key, ?, ?, ?, ?, ?, ?, ?
+          FROM jobs WHERE id = ? AND subject_key IS NOT NULL`)
+        .run(
+          analysis.outcome,
+          instant(analysis.observedAt),
+          analysis.subjectUpdatedAt === null ? null : instant(analysis.subjectUpdatedAt),
+          JSON.stringify(analysis.snapshot),
+          analysis.policy === null ? null : JSON.stringify(analysis.policy),
+          analysis.trace === null ? null : JSON.stringify(analysis.trace),
+          analysis.policyProblem,
+          claim.jobId,
+        );
+      if (Number(stored.changes) !== 1) throw new Error(`Job ${claim.jobId} has no subject to analyze`);
+      if (analysis.subjectUpdatedAt !== null) return;
+      const incomplete = this.#db
+        .prepare(`SELECT installation_id, repository_id, subject_key, delivery_key FROM jobs
+          WHERE id = ? AND kind = 'delivery' AND NOT EXISTS (
+            SELECT 1 FROM jobs AS open_job
+            WHERE open_job.installation_id = jobs.installation_id
+              AND open_job.subject_key = jobs.subject_key
+              AND open_job.state IN ('queued', 'claimed')
+          )`)
+        .get(claim.jobId) as Omit<SignalRow, "reason" | "marker"> | undefined;
+      if (incomplete !== undefined) {
+        this.#enqueueReconciliation(incomplete, "incomplete_read", incomplete.delivery_key, at);
+      }
+    });
   }
 
-  failJob(jobId: number, now: string, options: { retry: boolean }): void {
-    this.#transitionClaimed(jobId, options.retry ? "queued" : "failed", now);
+  failJob(
+    claim: JobClaim,
+    now: string,
+    options: { reason: string; retryAt: string | null; exhausted?: boolean },
+  ): void {
+    const at = instant(now);
+    const retryAt = options.retryAt === null ? null : instant(options.retryAt);
+    this.#transaction(() => {
+      this.#finishClaim(claim, at, retryAt === null ? "failed" : "queued", options.reason, retryAt ?? at);
+      if (retryAt === null && options.exhausted) {
+        this.#db.prepare("UPDATE jobs SET exhausted = 1 WHERE id = ?").run(claim.jobId);
+      }
+    });
+  }
+
+  job(jobId: number): JobStatus | undefined {
+    const row = this.#db.prepare("SELECT * FROM jobs WHERE id = ?").get(jobId) as JobRow | undefined;
+    if (row === undefined) return undefined;
+    return {
+      jobId: row.id,
+      kind: row.kind as JobStatus["kind"],
+      reason: row.reason as ReconciliationReason | null,
+      state: row.state as JobState,
+      attempts: row.attempts,
+      subjectKey: row.subject_key,
+      availableAt: row.available_at,
+      claimedAt: row.claimed_at,
+      leaseExpiresAt: row.lease_expires_at,
+      lastReason: row.last_reason,
+    };
+  }
+
+  /** Inserts a reconciliation job unless one with the same cause was ever queued. */
+  #enqueueReconciliation(
+    subject: Pick<SignalRow, "installation_id" | "repository_id" | "subject_key" | "delivery_key">,
+    reason: ReconciliationReason,
+    marker: string,
+    now: string,
+  ): boolean {
+    const result = this.#db
+      .prepare(`INSERT INTO jobs (
+          kind, reason, dedupe_key, delivery_key, installation_id, repository_id, subject_key,
+          state, enqueued_at, updated_at, available_at
+        ) VALUES ('reconciliation', ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)
+        ON CONFLICT (dedupe_key) DO NOTHING`)
+      .run(
+        reason,
+        `${reason}:${subject.installation_id}:${subject.subject_key}:${marker}`,
+        subject.delivery_key,
+        subject.installation_id,
+        subject.repository_id,
+        subject.subject_key,
+        now,
+        now,
+        now,
+      );
+    return Number(result.changes) === 1;
+  }
+
+  reviveExhaustedJobs(now: string): number {
+    const at = instant(now);
+    // The attempt count is kept, because it is the fencing token. It is already
+    // at the limit, so a revived job that fails again is exhausted at once.
+    const result = this.#db
+      .prepare(`UPDATE jobs
+        SET state = 'queued', exhausted = 0, updated_at = ?, available_at = ?
+        WHERE id IN (
+          SELECT MAX(lost.id) FROM jobs AS lost
+          WHERE lost.exhausted = 1
+            AND NOT EXISTS (
+              SELECT 1 FROM analyses
+              WHERE analyses.installation_id = lost.installation_id
+                AND analyses.subject_key = lost.subject_key
+                AND analyses.observed_at >= lost.enqueued_at
+                AND analyses.subject_updated_at IS NOT NULL
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM jobs AS open_job
+              WHERE open_job.installation_id = lost.installation_id
+                AND open_job.subject_key = lost.subject_key
+                AND open_job.state IN ('queued', 'claimed')
+            )
+          GROUP BY lost.installation_id, lost.subject_key
+        )`)
+      .run(at, at);
+    return Number(result.changes);
+  }
+
+  enqueueSignalReconciliations(now: string): number {
+    const at = instant(now);
+    return this.#transaction(() => {
+      // A signal is settled once the subject was read after it arrived, and it
+      // waits while any job for the subject is still open. Several signals for
+      // one subject need only one read, so the newest stands for all of them.
+      // That also bounds what a replayed capture can cost: one read per pass.
+      const rows = this.#db
+        .prepare(`WITH signals AS (
+            SELECT installation_id, repository_id, subject_key, delivery_key,
+              'out_of_order' AS reason, delivery_key AS marker, first_received_at AS received_at
+            FROM deliveries WHERE ordering = 'out_of_order'
+            UNION ALL
+            SELECT deliveries.installation_id, deliveries.repository_id, deliveries.subject_key,
+              deliveries.delivery_key, 'identical_body', CAST(delivery_replays.id AS TEXT),
+              delivery_replays.received_at
+            FROM delivery_replays
+            JOIN deliveries ON deliveries.delivery_key = delivery_replays.original_delivery_key
+          )
+          SELECT * FROM signals
+          WHERE subject_key LIKE '%:pull_request:%'
+            AND NOT EXISTS (
+              SELECT 1 FROM analyses
+              WHERE analyses.installation_id = signals.installation_id
+                AND analyses.subject_key = signals.subject_key
+                AND analyses.observed_at >= signals.received_at
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM jobs
+              WHERE jobs.installation_id = signals.installation_id
+                AND jobs.subject_key = signals.subject_key
+                AND jobs.state IN ('queued', 'claimed')
+            )
+          ORDER BY received_at, marker`)
+        .all() as unknown as SignalRow[];
+      const newest = new Map(rows.map((row) => [`${row.installation_id}:${row.subject_key}`, row]));
+      let enqueued = 0;
+      for (const row of newest.values()) {
+        if (this.#enqueueReconciliation(row, row.reason as ReconciliationReason, row.marker, at)) enqueued += 1;
+      }
+      return enqueued;
+    });
+  }
+
+  enqueueStaleSubject(subject: StaleSubject, now: string): boolean {
+    const at = instant(now);
+    const updatedAt = instant(subject.providerUpdatedAt);
+    return this.#transaction(() => {
+      const open = this.#db
+        .prepare(`SELECT 1 FROM jobs
+          WHERE installation_id = ? AND subject_key = ? AND state IN ('queued', 'claimed') LIMIT 1`)
+        .get(subject.installationId, subject.subjectKey);
+      if (open !== undefined) return false;
+      const current = this.#db
+        .prepare(`SELECT subject_updated_at FROM analyses
+          WHERE installation_id = ? AND subject_key = ?
+          ORDER BY observed_at DESC, id DESC LIMIT 1`)
+        .get(subject.installationId, subject.subjectKey) as { subject_updated_at: string | null } | undefined;
+      if (current?.subject_updated_at != null && current.subject_updated_at >= updatedAt) return false;
+      return this.#enqueueReconciliation(
+        {
+          installation_id: subject.installationId,
+          repository_id: subject.repositoryId,
+          subject_key: subject.subjectKey,
+          delivery_key: subject.deliveryKey,
+        },
+        "missed_update",
+        updatedAt,
+        at,
+      );
+    });
+  }
+
+  latestDeliveries(): DeliveryReference[] {
+    const rows = this.#db
+      .prepare(`SELECT * FROM deliveries
+        WHERE rowid IN (
+          SELECT MAX(rowid) FROM deliveries
+          WHERE repository_id <> 'none'
+          GROUP BY installation_id, repository_id
+        )
+        ORDER BY rowid`)
+      .all() as unknown as DeliveryRow[];
+    return rows.map(toReference);
+  }
+
+  analyses(installationId: string, subjectKey: string): StoredAnalysis[] {
+    const rows = this.#db
+      .prepare(`SELECT * FROM analyses
+        WHERE installation_id = ? AND subject_key = ?
+        ORDER BY observed_at DESC, id DESC`)
+      .all(installationId, subjectKey) as unknown as AnalysisRow[];
+    return rows.map((row) => ({
+      analysisId: row.id,
+      jobId: row.job_id,
+      installationId: row.installation_id,
+      repositoryId: row.repository_id,
+      subjectKey: row.subject_key,
+      outcome: row.outcome as AnalysisOutcome,
+      observedAt: row.observed_at,
+      subjectUpdatedAt: row.subject_updated_at,
+      snapshot: JSON.parse(row.snapshot) as ChangeSnapshot,
+      policy: row.policy === null ? null : JSON.parse(row.policy) as MaintainerPolicy,
+      trace: row.trace === null ? null : JSON.parse(row.trace) as DecisionTrace,
+      policyProblem: row.policy_problem,
+    }));
   }
 
   replays(key: string): { deliveryId: string; receivedAt: string }[] {

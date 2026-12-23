@@ -411,6 +411,8 @@ test("collection refuses unsafe or invalid requests before any network call", as
   const options = { observedAt: OBSERVED_AT };
   await assert.rejects(collectGitHubPullRequest(transport, { ...LOCATOR, owner: "../etc" }, options), /GitHub names/);
   await assert.rejects(collectGitHubPullRequest(transport, { ...LOCATOR, repo: "a/b" }, options), /GitHub names/);
+  await assert.rejects(collectGitHubPullRequest(transport, { ...LOCATOR, owner: ".." }, options), /GitHub names/);
+  await assert.rejects(collectGitHubPullRequest(transport, { ...LOCATOR, repo: "." }, options), /GitHub names/);
   await assert.rejects(collectGitHubPullRequest(transport, { ...LOCATOR, number: 0 }, options), /positive integer/);
   await assert.rejects(collectGitHubPullRequest(transport, LOCATOR, { observedAt: "yesterday" }), /RFC 3339/);
   await assert.rejects(
@@ -473,7 +475,9 @@ test("HTTP failures map to reasons without guessing", () => {
   assert.equal(classifyFailure(response(404), {}), "not_found_or_no_access");
   assert.equal(classifyFailure(response(410), {}), "not_found_or_no_access");
   assert.equal(classifyFailure(response(500), {}), "provider_error");
-  assert.equal(classifyFailure(response(302), {}), "provider_error");
+  assert.equal(classifyFailure(response(408), {}), "provider_error");
+  assert.equal(classifyFailure(response(302), {}), "request_refused");
+  assert.equal(classifyFailure(response(422), {}), "request_refused");
 });
 
 test("issue references ignore code, URLs, and repeats", () => {

@@ -1,6 +1,6 @@
 # Architecture
 
-Document status: target architecture plus a working vertical slice: an in-memory evidence engine, a local SQLite webhook journal, and a GitHub reader verified against recorded responses. Updated 2026-12-11.
+Document status: target architecture plus a working vertical slice: an in-memory evidence engine, a local SQLite webhook journal, and a GitHub reader and delivery worker verified against recorded responses. Updated 2026-12-23.
 
 ## Architectural thesis
 
@@ -8,7 +8,7 @@ MaintainerTrace is an evidence engine with an attention-policy layer. It is not 
 
 The first deployable system should be a modular monolith with asynchronous workers, PostgreSQL, and content-addressed blob storage. This keeps transactions, migrations, local development, and operational reasoning manageable while preserving package boundaries that can be split later if measurements justify it.
 
-The current repository implements the provider-neutral domain, evidence ledger, deterministic rules, renderers, and replay verifier in memory. Committed fixtures and a generated decision trace are validated against the JSON Schemas during `npm run check`. A local GitHub webhook ingress verifies signatures, journals deliveries in SQLite, and queues delivery references for workers (see [ADR 0006](adr/0006-local-delivery-journal.md)). A GitHub pull-request reader and a provider conformance harness run against recorded responses; there is no live provider transport yet. Analysis workers, PostgreSQL persistence, and effects remain design-only.
+The current repository implements the provider-neutral domain, evidence ledger, deterministic rules, renderers, and replay verifier in memory. Committed fixtures and a generated decision trace are validated against the JSON Schemas during `npm run check`. A local GitHub webhook ingress verifies signatures, journals deliveries in SQLite, and queues delivery references for workers (see [ADR 0006](adr/0006-local-delivery-journal.md)). A GitHub pull-request reader and a provider conformance harness run against recorded responses; there is no live provider transport yet. A worker library claims queued deliveries, reads each pull request again through that reader, and stores the snapshot, policy, and trace (see [ADR 0008](adr/0008-worker-reads-the-provider.md) for its behavior and limits). No command runs it until the live transport exists. PostgreSQL persistence and effects remain design-only.
 
 ## System context
 
@@ -73,16 +73,16 @@ Caption: Provider credentials remain in adapters and effects workers. Analyzers 
 
 | Context | Responsibility | MVP state |
 |---|---|---|
-| `ingress` | Signature verification, limits, deduplication, durable receipt | Local GitHub slice: HMAC verification, SQLite journal, transactional job queue |
-| `provider-github` | GitHub normalization, authenticated reads, report projection | Reader passes recorded conformance; live reads planned |
+| `ingress` | Signature verification, limits, deduplication, durable receipt | Local GitHub slice: HMAC verification, SQLite journal, transactional job queue with leases |
+| `provider-github` | GitHub normalization, authenticated reads, report projection | Pull-request reader passes recorded conformance; base-policy and update-list reads tested against recorded responses; live reads planned |
 | `domain` | Repository, subject, revision, check, claim, and evidence types | Scaffolded |
-| `snapshot` | Immutable subject state and coverage | Input contract scaffolded |
-| `analysis` | Analyzer orchestration and coverage propagation | In-memory vertical slice |
+| `snapshot` | Immutable subject state and coverage | Input contract scaffolded; the worker stores each snapshot with its analysis |
+| `analysis` | Analyzer orchestration and coverage propagation | In-memory engine, called by a worker library in `src/worker/` |
 | `evidence` | Content hashes, provenance edges, export, verification | Scaffolded |
 | `policy` | Deterministic attention and publication decisions | Scaffolded subset |
 | `report` | JSON, terminal, Markdown, and later provider projections | Scaffolded |
 | `effects` | Idempotent provider mutations behind explicit policy | Planned, disabled |
-| `reconciliation` | Missed events and stale subject repair | Planned |
+| `reconciliation` | Missed events and stale subject repair | Local pass for pull requests, in the worker library |
 | `identity` | Installations, tenants, users, authorization | Planned |
 | `telemetry` | Queue lag, failures, API budget, coverage, staleness | Planned |
 
@@ -113,6 +113,8 @@ AND trusted base-branch repository policy
 Deny wins. Repository policy can remove authority but cannot grant capabilities unavailable above it. A pull request changing MaintainerTrace policy is evaluated using the existing policy from its base revision. The proposed policy never evaluates itself.
 
 ## Data model and storage direction
+
+The local journal stays on SQLite for one host. [ADR 0006](adr/0006-local-delivery-journal.md) lists what requires the move to PostgreSQL.
 
 The deployable modular monolith is expected to use PostgreSQL for:
 

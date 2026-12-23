@@ -269,21 +269,30 @@ test("job transitions are explicit and a finished job is never handed out again"
 
   const first = journal.claimNextJob("2026-12-01T10:10:00.000Z");
   assert.equal(first?.attempts, 1);
-  journal.failJob(first!.jobId, "2026-12-01T10:10:01.000Z", { retry: true });
+  journal.failJob(first!, "2026-12-01T10:10:01.000Z", { reason: "rate_limited", retryAt: "2026-12-01T10:10:02.000Z" });
 
   const retried = journal.claimNextJob("2026-12-01T10:10:02.000Z");
   assert.equal(retried?.jobId, first?.jobId);
   assert.equal(retried?.attempts, 2);
-  journal.completeJob(retried!.jobId, "2026-12-01T10:10:03.000Z");
+  journal.completeJob(retried!, "2026-12-01T10:10:03.000Z", { kind: "ignored", reason: "no_pull_request_subject" });
   assert.equal(journal.get(KEY_A)?.jobState, "done");
 
   const second = journal.claimNextJob("2026-12-01T10:10:04.000Z");
-  journal.failJob(second!.jobId, "2026-12-01T10:10:05.000Z", { retry: false });
+  journal.failJob(second!, "2026-12-01T10:10:05.000Z", { reason: "permission_denied", retryAt: null });
   assert.equal(journal.get(deliveryKey("77", "9001", DELIVERY_B))?.jobState, "failed");
 
   assert.equal(journal.claimNextJob("2026-12-01T10:10:06.000Z"), undefined);
-  assert.throws(() => journal.completeJob(first!.jobId, "2026-12-01T10:10:07.000Z"), /is not claimed/);
-  assert.throws(() => journal.failJob(9999, "2026-12-01T10:10:07.000Z", { retry: true }), /is not claimed/);
+  assert.throws(
+    () => journal.completeJob(retried!, "2026-12-01T10:10:07.000Z", { kind: "ignored", reason: "again" }),
+    /is not claimed/,
+  );
+  assert.throws(
+    () => journal.failJob({ jobId: 9999, attempts: 1 }, "2026-12-01T10:10:07.000Z", {
+      reason: "rate_limited",
+      retryAt: "2026-12-01T10:10:08.000Z",
+    }),
+    /is not claimed/,
+  );
 });
 
 test("logs carry identifiers and outcomes, never secrets or payload content", () => {

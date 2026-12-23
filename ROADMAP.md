@@ -25,10 +25,11 @@ Status: in progress.
 - [x] Raw-byte HMAC verification before JSON parsing.
 - [x] Durable webhook journal and delivery-ID deduplication (local SQLite journal, [ADR 0006](docs/adr/0006-local-delivery-journal.md)).
 - [x] Fast acknowledgement with a transactional work queue.
-- [ ] Asynchronous workers that process queued deliveries.
-- [ ] Immutable snapshots bound to base and head SHA.
-- [ ] Reconciliation for missed or out-of-order deliveries. Out-of-order deliveries are already marked explicitly.
-- [ ] PostgreSQL schema and content-addressed blob storage.
+- [x] Asynchronous workers that process queued deliveries (library with recorded responses, [ADR 0008](docs/adr/0008-worker-reads-the-provider.md)).
+- [x] Reconciliation for missed or out-of-order deliveries (same library, pull requests only).
+- [ ] Live GitHub transport, and a command that runs the worker with it.
+- [ ] Immutable snapshots bound to base and head SHA. Snapshots are bound and stored, and a trace carries its snapshot's digest, but a snapshot stored without a trace has no digest.
+- [ ] PostgreSQL schema and content-addressed blob storage. Required before a second host or any hosting ([ADR 0006](docs/adr/0006-local-delivery-journal.md)).
 
 Exit gate: identical authenticated inputs and policy reproduce the same decision identity after a clean rebuild.
 

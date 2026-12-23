@@ -1,6 +1,6 @@
 # Threat model
 
-Document status: initial design threat model, 2026-09-02, updated 2026-12-11 with the implemented GitHub webhook ingress controls and the provider reader's coverage and revision controls (recorded responses only). It does not certify a deployed system because no deployed service exists.
+Document status: initial design threat model, 2026-09-02, updated 2026-12-23 with the implemented GitHub webhook ingress controls, the provider reader's coverage and revision controls, and the delivery worker's controls (reader and worker against recorded responses only). It does not certify a deployed system because no deployed service exists.
 
 ## Assets
 
@@ -50,9 +50,9 @@ No content instruction grants authority. Models receive bounded content with no 
 | Publicly harmful classification | Candidate language, cited rationale, human control, no reputation or AI-authorship score |
 | Supply-chain compromise | Immutable action/image pins, minimal dependencies, SBOM, signed provenance |
 
-## Implemented ingress controls
+## Implemented ingress and worker controls
 
-These controls exist in `src/ingress/` and are exercised by the named tests. A row is only listed here when a test fails if the control is removed.
+These controls exist in `src/ingress/`, `src/providers/`, and `src/worker/` and are exercised by the named tests. A row is only listed here when a test fails if the control is removed.
 
 | Control | Implementation | Tests |
 |---|---|---|
@@ -68,6 +68,15 @@ These controls exist in `src/ingress/` and are exercised by the named tests. A r
 | No secrets or payload content in logs | Fixed log fields only; parser and storage error messages are never logged | webhook-ingress.test.ts: "logs carry identifiers and outcomes, never secrets or payload content"; webhook-signature.test.ts: "secret validation errors never include the secret value" |
 | Workers get a delivery reference, not a credential | `claimNextJob` returns a `DeliveryReference` | webhook-ingress.test.ts: "the worker receives a delivery reference and never a credential" |
 | Secrets kept out of process arguments | `serve-webhooks` reads secrets from the environment and refuses `--secret` | webhook-server.test.ts: "webhook secrets are refused as arguments and read from the environment" |
+| Old or replayed payloads cannot become the current analysis | The payload supplies only the repository name, and the current analysis is the newest read in [github-worker.ts](../src/worker/github-worker.ts) | [github-worker.test.ts](../test/github-worker.test.ts): "a signed delivery becomes a stored, verifiable trace bound to the provider's revisions", "an out-of-order delivery is read again and the current analysis has the provider's newest head", "when two reads finish in the opposite order they started, the newer observation is current" |
+| Stored payload and repository identity checked before use | Body digest rechecked before the name is read; repository id compared after the read | github-worker.test.ts: "a stored payload that was changed or removed is not trusted for the repository name", "a repository whose name now belongs to another repository is not analyzed" |
+| A worker that lost its job cannot report on it | Lease with the attempt number as fencing token; job and analysis finished in one transaction | [journal-jobs.test.ts](../test/journal-jobs.test.ts): "a worker that lost its lease can neither finish nor fail the job", "a job and its analysis are stored together or not at all"; github-worker.test.ts: "a worker that is slower than its lease does not overwrite the worker that took over" |
+| Replay cost bounded | Twins and replays share one read per pull request per reconciliation pass | github-worker.test.ts: "many twins of one pull request cost one read per pass, and each pull request gets its own" |
+| Missed updates found | Sweep of open pull requests updated recently, with incomplete lists reported | github-worker.test.ts: "an update whose webhook never arrived is found, read, and not queued again"; [github-updates.test.ts](../test/github-updates.test.ts): "a failure on the first page is unknown and on a later page is partial" |
+| Policy read only from the exact base revision | `readGitHubBasePolicy` in [github-policy.ts](../src/providers/github-policy.ts) requests the base SHA and sets `source` itself | [github-policy.test.ts](../test/github-policy.test.ts): "the request names the base revision and encodes each path segment", "a source inside the file is replaced by the revision that was read" |
+| Policy content kept out of problem messages | Messages name schema paths, not values | github-policy.test.ts: "a schema problem names where the policy is wrong but never what the file says" |
+| No secrets, payload text, or repository names in worker logs | Fixed log fields; an unexpected error logs only its class name | github-worker.test.ts: "logs carry no secret, payload text, repository name, or policy text", "an unexpected error schedules a retry and logs only its class name" |
+| Journal migration is all or nothing | Version 1 is migrated in one transaction | journal-jobs.test.ts: "a version 1 journal keeps its jobs, and a claimed one goes back to the queue", "a migration that fails leaves the version 1 journal as it was" |
 
 ## Effects boundary
 
@@ -96,9 +105,10 @@ A syntactically complete reproduction, a resolvable artifact, and an actually re
 ## Residual risks
 
 - SHA-256 trace integrity does not establish source authenticity without authenticated receipts or signatures.
-- GitHub's webhook signature covers the body only. It has no timestamp and does not cover the delivery id header, so a captured request stays valid forever. Body-digest deduplication stops a replay from creating new work, but the receiver must still be served only over TLS.
-- Body-digest deduplication assumes two distinct deliveries never carry byte-identical bodies. GitHub documents only the delivery id as the replay defense, so a genuine byte-identical twin would be recorded as a replay with no job until reconciliation exists.
-- The local delivery journal stores raw payloads, which can include private repository data. Its file permissions and retention are an operator responsibility until retention controls ship.
+- GitHub's webhook signature covers the body only. It has no timestamp and does not cover the delivery id header, so a captured request stays valid forever. Body-digest deduplication gives a replay no job of its own, and reconciliation limits replays to one read per pull request per pass. Each replay still adds a small journal row, so the receiver must still be served only over TLS.
+- A genuine byte-identical twin cannot be told apart from a replay. For a pull request it is covered by the next reconciliation pass. For any other subject it is recorded and gets no job.
+- The worker has no API budget, and its limits on missed updates and failed jobs are listed in [ADR 0008](adr/0008-worker-reads-the-provider.md#limits).
+- The local delivery journal stores raw payloads and analyses (snapshot, policy, and trace), which can include private repository data. Nothing is deleted from it. Its file permissions and retention are an operator responsibility until retention controls ship.
 - Heuristic retrieval can still bias maintainers even when labeled correctly.
 - A human may over-trust a polished report despite limitations.
 - Provider APIs can omit or reinterpret fields across versions. Recorded conformance cassettes can drift from live behavior, which is why support also requires a live verification record.

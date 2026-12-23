@@ -10,7 +10,7 @@ A forge adapter can compile and still be wrong in the ways that matter most to M
 
 `ProviderAdapter.collect` (in `src/providers/types.ts`) returns one of two results.
 
-- `unavailable`, with a reason (`unauthenticated`, `permission_denied`, `installation_suspended`, `rate_limited`, `not_found_or_no_access`, `provider_error`, `provider_unreachable`, or `malformed_response`) and the omissions that explain it. Nothing is presented as collected.
+- `unavailable`, with a reason (`unauthenticated`, `permission_denied`, `installation_suspended`, `rate_limited`, `not_found_or_no_access`, `provider_error`, `request_refused`, `provider_unreachable`, or `malformed_response`) and the omissions that explain it. Nothing is presented as collected.
 - `collected`, with:
   - a deep-frozen `ChangeSnapshot` for analyzers;
   - `files`, `checks`, and `relatedChanges` collections, each with its items, a coverage state (`complete`, `partial`, or `unknown`), and its omissions;
@@ -33,6 +33,13 @@ The transport is the only object that holds a credential. Analyzers receive the 
 - Collects up to 20 same-repository `#123` references from the description, ignoring code spans, fenced code, URLs, and the pull request itself. Cross-repository references and references that cannot be read are named in the omissions.
 - If the head or base moved between the first and last read, binds the snapshot to the new revision and marks files and checks unknown, because they describe the old one. If the second read fails, complete collections drop to partial.
 
+## Reads outside the harness
+
+The delivery worker makes two more GitHub reads. They are not part of `ProviderAdapter`, no conformance requirement covers them, and their tests use recorded responses only:
+
+- `readGitHubBasePolicy` in `src/providers/github-policy.ts` reads the policy file at the exact base SHA. It refuses a file over 256 KiB, a path that is not a file, and content that does not match the policy schema.
+- `listUpdatedPullRequests` in `src/providers/github-updates.ts` lists open pull requests, most recently updated first, until it reaches one older than the requested time. It reports the list as partial or unknown when a page or an entry could not be read.
+
 ## Known limits
 
 - The `installation_suspended` reason comes from a 403 whose message contains "suspended". That is observed behavior, not documented by GitHub, so it is on the live verification checklist below.
@@ -45,7 +52,9 @@ The transport is the only object that holds a credential. Analyzers receive the 
 A live verification record for GitHub must confirm at least:
 
 - that a suspended installation answers 403 with "suspended" in the message;
-- that the issues endpoint returns `pull_request.merged_at` for a merged pull request, so related changes report merged state correctly.
+- that the issues endpoint returns `pull_request.merged_at` for a merged pull request, so related changes report merged state correctly;
+- that the contents endpoint returns the policy file for an exact base SHA as base64, and 404 when it is absent;
+- that the pull request list is ordered by `updated_at`, newest first, and carries `base.repo.id`.
 
 ## Requirements
 

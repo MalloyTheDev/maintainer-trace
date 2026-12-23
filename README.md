@@ -2,7 +2,7 @@
 
 **An open, replayable evidence layer for maintainer attention.**
 
-> Status: pre-alpha research scaffold. The local evidence engine and CLI work, a local GitHub webhook receiver verifies and journals deliveries, and a GitHub pull-request reader passes recorded-response conformance. No GitHub App, live GitHub API access, hosted service, GitLab adapter, or Forgejo adapter has shipped yet.
+> Status: pre-alpha research scaffold. The local evidence engine and CLI work, a local GitHub webhook receiver verifies and journals deliveries, a GitHub pull-request reader passes recorded-response conformance, and a worker library connects the two against recorded responses. No GitHub App, live GitHub API access, hosted service, GitLab adapter, or Forgejo adapter has shipped yet.
 
 MaintainerTrace turns repository facts into an auditable decision trace. It does not decide whether a contribution is "good," generate code, or replace a maintainer. It answers a narrower question:
 
@@ -49,11 +49,11 @@ Implemented now:
 - Tests for stale checks, partial coverage, untrusted policy, replay, and tampering.
 - A local GitHub webhook receiver that verifies `X-Hub-Signature-256` over the raw bytes before parsing, deduplicates deliveries, and journals each one with a queued job in SQLite.
 - A GitHub pull-request reader that reports coverage and omissions for files, checks, and linked work, keeps each check's own head SHA, rechecks the revision, and keeps the raw responses. It is fixture-conformant: it passes the [provider conformance harness](docs/provider-conformance.md) over recorded, synthetic responses and has not been verified against live GitHub.
+- A worker library that claims queued deliveries under a lease, reads each pull request and its base-revision policy again, stores the snapshot, policy, and trace, and reconciles out-of-order, twin, and missed updates. It is exercised against recorded responses only. See [ADR 0008](docs/adr/0008-worker-reads-the-provider.md) for its limits.
 
 Not implemented yet:
 
-- A worker that analyzes queued deliveries.
-- A live GitHub API transport, GitHub App authentication, or installation tokens. The GitHub reader runs only against recorded responses today.
+- A live GitHub API transport, GitHub App authentication, or installation tokens ([issue #9](https://github.com/MalloyTheDev/maintainer-trace/issues/9)). Until it lands, the reader and worker run only against recorded responses, no command starts the worker, and no real webhook is analyzed.
 - CODEOWNERS parsing.
 - PostgreSQL storage, installation identity, or tenant isolation.
 - Issue-template and reproducer analysis.
@@ -85,14 +85,14 @@ node src/cli.ts evaluate examples/pr-4821.snapshot.json \
 node src/cli.ts verify trace.json
 ```
 
-Receive GitHub webhooks locally (the receiver verifies and journals deliveries; it does not analyze them yet):
+Receive GitHub webhooks locally (the receiver verifies and journals deliveries; it does not analyze them):
 
 ```bash
 export MAINTAINER_TRACE_WEBHOOK_SECRET='<the webhook secret configured in GitHub>'
 node src/cli.ts serve-webhooks --journal deliveries.sqlite --port 8787
 ```
 
-Point the GitHub webhook at `/webhooks/github` with content type `application/json`, behind TLS. During secret rotation, keep the old secret in `MAINTAINER_TRACE_WEBHOOK_SECRET_PREVIOUS` until GitHub sends with the new one. The journal file holds raw payloads, so treat it as private repository data.
+Point the GitHub webhook at `/webhooks/github` with content type `application/json`, behind TLS. During secret rotation, keep the old secret in `MAINTAINER_TRACE_WEBHOOK_SECRET_PREVIOUS` until GitHub sends with the new one. The journal file holds raw payloads, so treat it as private repository data. If you have a journal from an earlier version, stop its receiver before opening the file with this one: [migration is one way](docs/adr/0006-local-delivery-journal.md#migration-from-version-1).
 
 Example terminal report:
 
@@ -139,14 +139,15 @@ flowchart TD
     F --> G["Read-only report"]
 ```
 
-Caption: Target MVP flow. For GitHub, the current scaffold implements verify-and-journal (B), a reader that builds a revision-bound snapshot from recorded responses (C), and the analyzer-to-report path (D to G). No worker connects the journal to the reader yet, and the reader has no live transport. Evidence basis: GitHub webhook guidance, GitLab webhook guidance, and the project architecture review captured in [architecture.md](docs/architecture.md).
+Caption: Target MVP flow. For GitHub, the current scaffold implements verify-and-journal (B), a reader that builds a revision-bound snapshot from recorded responses (C), and the analyzer-to-report path (D to G). A worker library connects the journal to the reader, but nothing runs it on real deliveries because there is no live transport. Evidence basis: GitHub webhook guidance, GitLab webhook guidance, and the project architecture review captured in [architecture.md](docs/architecture.md).
 
 ## Repository map
 
 ```text
 src/                    Evidence engine, domain types, CLI, renderers
 src/ingress/            GitHub webhook signature verification, receiver, SQLite delivery journal
-src/providers/          Provider reader interface, GitHub reader, conformance harness
+src/providers/          Provider reader interface, GitHub reads, conformance harness
+src/worker/             Delivery worker and reconciliation (library only)
 test/                   Node test-runner suites
 test/support/           Shared helpers for cassettes and signed webhook deliveries
 test/fixtures/github/   Recorded GitHub responses for provider conformance
