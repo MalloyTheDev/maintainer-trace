@@ -19,6 +19,6 @@
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-functions=90 --test-coverage-branches=80 \"test/**/*.test.ts\""
   },
   "dependencies": {
-    "@cfworker/json-schema": "^4.1.8"
+    "@cfworker/json-schema": "^4.1.9"
   }
 }
