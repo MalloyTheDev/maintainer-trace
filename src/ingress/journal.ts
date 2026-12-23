@@ -170,8 +170,9 @@ export interface DeliveryJournal {
   failJob(claim: JobClaim, now: string, options: { reason: string; retryAt: string | null; exhausted?: boolean }): void;
   job(jobId: number): JobStatus | undefined;
   /**
-   * Gives one more attempt to the newest exhausted job of each pull request
-   * that was not fully read since the job was queued and has no open job. An outage
+   * Gives one more attempt to the newest exhausted job of each pull request per
+   * installation. Skips it if the pull request has an open job, or if a read
+   * that started at or after the job's queue time counts as current. An outage
    * that outlasts every retry therefore delays an update but does not lose it.
    */
   reviveExhaustedJobs(now: string): number;
