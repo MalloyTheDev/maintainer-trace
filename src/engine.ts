@@ -230,8 +230,10 @@ export function assertInputs(
   if (!snapshot.repository?.slug || !snapshot.subject?.id) {
     throw new Error("Snapshot repository and subject identifiers are required");
   }
-  if (!Array.isArray(snapshot.files) || !Array.isArray(snapshot.checks)) {
-    throw new Error("Snapshot files and checks must be arrays");
+  if (
+    !Array.isArray(snapshot.files) || !Array.isArray(snapshot.checks) || !Array.isArray(snapshot.relatedChanges)
+  ) {
+    throw new Error("Snapshot files, checks, and relatedChanges must be arrays");
   }
   assertCoverage(snapshot);
   if (
@@ -352,6 +354,11 @@ const CHECK_SEVERITY: Readonly<Record<CheckState, number>> = {
   fail: 4,
 };
 
+/** A state outside the contract ranks as unknown, so it cannot lose to a pass. */
+function checkSeverity(state: CheckState): number {
+  return Object.hasOwn(CHECK_SEVERITY, state) ? CHECK_SEVERITY[state] : CHECK_SEVERITY.unknown;
+}
+
 export function evaluate(
   snapshot: ChangeSnapshot,
   policy: MaintainerPolicy,
@@ -447,7 +454,7 @@ export function evaluate(
     // two workflows or a status context named like a check run. The worst one
     // decides, so a passing record can never hide a failing or unfinished one.
     const matching = current.length > 0
-      ? current.reduce((worst, check) => CHECK_SEVERITY[check.state] > CHECK_SEVERITY[worst.state] ? check : worst)
+      ? current.reduce((worst, check) => checkSeverity(check.state) > checkSeverity(worst.state) ? check : worst)
       : candidates[0];
     if (current.length > 1 && new Set(current.map((check) => check.state)).size > 1) {
       limitations.add(`Conflicting check records for ${requirement.name} (${requirement.platform}); the worst state was used`);

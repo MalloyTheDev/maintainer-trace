@@ -104,6 +104,61 @@ test("runtime rejects the same coverage, revision, and version defects the schem
   }), true);
 });
 
+test("schema rejects vocabulary the runtime does not check", async () => {
+  const [snapshot, policy] = await inputs();
+  const snapshots: { instancePath: string; keyword: string; edit: (value: ChangeSnapshot) => void }[] = [
+    { instancePath: "/provider", keyword: "enum", edit: (value) => { value.provider = "bitbucket" as never; } },
+    { instancePath: "/checks/0/state", keyword: "enum", edit: (value) => { value.checks[0]!.state = "green" as never; } },
+    { instancePath: "/files/0/status", keyword: "enum", edit: (value) => { value.files[0]!.status = "touched" as never; } },
+    { instancePath: "/subject/number", keyword: "minimum", edit: (value) => { value.subject.number = 0; } },
+  ];
+  for (const { instancePath, keyword, edit } of snapshots) {
+    const changed = structuredClone(snapshot);
+    edit(changed);
+    const violations = await validateContract("change-snapshot", changed);
+    assert.equal(matchesViolation(violations, { instancePath, keyword, messageIncludes: "" }), true, instancePath);
+    assert.doesNotThrow(() => assertInputs(changed, policy), instancePath);
+  }
+
+  const otherRoot = structuredClone(policy);
+  otherRoot.source.trustRoot = "head_branch" as never;
+  assert.equal(matchesViolation(await validateContract("maintainer-policy", otherRoot), {
+    instancePath: "/source/trustRoot",
+    keyword: "const",
+    messageIncludes: "",
+  }), true);
+  assert.doesNotThrow(() => assertInputs(snapshot, otherRoot));
+});
+
+test("a check state outside the contract is never hidden by a passing record", async () => {
+  const [snapshot, policy] = await inputs();
+  const passing = snapshot.checks.find((check) => check.state === "pass" && check.headSha === snapshot.subject.headSha)!;
+  for (const state of ["green", "constructor", "__proto__"]) {
+    snapshot.checks = [passing, { ...passing, state: state as never }];
+    const trace = evaluate(snapshot, policy, "2026-09-02T00:00:00.000Z");
+    const finding = trace.findings.find((item) => item.title === `${passing.platform} checks`);
+    assert.equal(finding?.outcome, "unknown", state);
+  }
+});
+
+test("runtime rejects reversed duplicate thresholds that the schema accepts", async () => {
+  const [snapshot, policy] = await inputs();
+  policy.duplicateThresholds = { possible: 0.9, likely: 0.5 };
+  assert.deepEqual(await validateContract("maintainer-policy", policy), []);
+  assert.throws(() => assertInputs(snapshot, policy), /Duplicate thresholds/);
+});
+
+test("schema and runtime both reject a snapshot without a relatedChanges list", async () => {
+  const [snapshot, policy] = await inputs();
+  const { relatedChanges: _removed, ...missing } = snapshot;
+  assert.equal(matchesViolation(await validateContract("change-snapshot", missing), {
+    instancePath: "",
+    keyword: "required",
+    messageIncludes: "relatedChanges",
+  }), true);
+  assert.throws(() => assertInputs(missing as ChangeSnapshot, policy), /relatedChanges must be arrays/);
+});
+
 test("contract reports name the fixture and the missing or unexpected violation", () => {
   const violation = { keyword: "enum", instancePath: "/coverage/files", message: "no" };
   assert.match(

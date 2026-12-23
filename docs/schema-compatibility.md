@@ -29,11 +29,14 @@ Schema validity is a shape and version check. It does not establish any of the f
 
 ## Known engine gaps
 
-The snapshot schema is stricter than `assertInputs` for some lexical constraints. These disagreements are regression-tested so they do not drift silently:
+The schemas are stricter than `assertInputs` for some constraints, and looser for one. These disagreements are regression-tested so they do not drift silently:
 
 - Additional properties fail the schema. The engine ignores them.
 - A revision must match `^[0-9a-fA-F]{40,64}$` in the snapshot schema. The engine accepts any non-empty `baseSha` and `headSha`. The decision-trace subject schema only requires a non-empty string, so a trace built from a non-hex head SHA can still match `decision-trace.schema.json`.
 - Duplicate `coverage.omissions` entries fail `uniqueItems`. The engine accepts them.
+- An unknown `provider`, check `state`, or file `status`, and a subject `number` below 1, fail the snapshot schema. The engine accepts them. It never treats an unknown check state as a pass.
+- A `source.trustRoot` other than `base_branch` fails the policy schema. The engine does not read that field. It checks that `source.revision` is the subject base SHA instead.
+- Duplicate thresholds with `possible` above `likely` pass the policy schema, because JSON Schema cannot compare two fields. The engine rejects them.
 
 The engine does reject the defects represented by the negative fixtures: a pull request without `baseSha` and `headSha`, a coverage state outside `complete` | `partial` | `unknown`, and a `schemaVersion` other than `0.1.0`. It also rejects timestamps that lack a timezone offset, empty omission strings, and a policy revision that is not the subject base SHA. Those checks are safety gates. They are not a second copy of the schema.
 

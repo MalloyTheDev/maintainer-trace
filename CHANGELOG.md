@@ -17,6 +17,8 @@ All notable changes will be documented here. The project follows [Keep a Changel
 
 ### Fixed
 
+- A check record with a state outside the contract counts as unknown and is no longer hidden by a passing record of the same name.
+- Evaluation rejects a snapshot without a `relatedChanges` list instead of failing with an internal type error.
 - Evaluation rejects coverage states outside complete, partial, and unknown instead of treating them as complete.
 - Evaluation rejects timestamps that do not include a timezone offset.
 - A required check with several current-head records of the same name and platform is decided by the worst of them, so a passing record can no longer hide a failing or unfinished one.
